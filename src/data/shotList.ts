@@ -78,7 +78,7 @@ export const ASSET_PATHS = {
   shot8bStoryboard: '/src/assets/accepted_shots/shot_8b_threshold_1796681276436.jpg',
   shot8cStoryboard: '/src/assets/accepted_shots/shot_8c_deep_wide_1796722948175.jpg',
   shot9aStoryboard: '/src/assets/accepted_shots/shot_9a_upangle_1796724482612.jpg',
-  shot9aDofWipStoryboard: '/src/assets/images/shot_9a_dof_dark_1796733016779.jpg',
+  shot9aDofStoryboard: '/src/assets/accepted_shots_dof/shot_9a_dof_dark_1796733016779.jpg',
   shot9bStoryboard: '/src/assets/accepted_shots/shot_9b_clean_1796725269145.jpg',
   shot9cStoryboard: '/src/assets/accepted_shots/shot_9c_flashlight_1796725681541.jpg',
   shot9dStoryboard: '/src/assets/accepted_shots/shot_9d_camera_beam_1796727415714.jpg',
@@ -428,7 +428,7 @@ export const SHOTS: ShotEntry[] = [
       'Hollow stairwell hum and quiet tense breath underneath the steady rain.',
     referenceImage: ASSET_PATHS.expressions,
     storyboardImage: ASSET_PATHS.shot9aStoryboard,
-    dofWipStoryboardImage: ASSET_PATHS.shot9aDofWipStoryboard,
+    dofStoryboardImage: ASSET_PATHS.shot9aDofStoryboard,
     dofSpec:
       '50mm subtle DOF — Evan’s green-lit close-up face and hood rim crisp; dark unlit apartment facades and night mist softened behind him.',
   },
