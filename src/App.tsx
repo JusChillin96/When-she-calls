@@ -52,9 +52,9 @@ export default function App() {
                   Subway Call
                 </h1>
                 <p className="mt-4 text-base text-zinc-300 leading-relaxed max-w-prose">
-                  A 2-minute slow-burn horror short. Evan trudges through a rain-slicked street at
-                  night with his hands buried in his hoodie pockets—until an echoing noise, and then
-                  his own name, draws him down into the subway stairwell.
+                  A {formatSecondsClock(totalSec)} slow-burn horror short. Evan trudges through a
+                  rain-slicked street at night with his hands buried in his hoodie pockets—until an
+                  echoing noise, and then his own name, draws him down into the subway stairwell.
                 </p>
               </div>
 
@@ -121,9 +121,9 @@ export default function App() {
             </div>
             <div className="bg-[#0b0d10] px-6 py-5">
               <div className="font-mono tabular-nums text-2xl font-semibold text-zinc-100">
-                60 fps
+                24 fps
               </div>
-              <div className="mt-1 text-xs text-zinc-400">Target Three.js Loop</div>
+              <div className="mt-1 text-xs text-zinc-400">Target Cinematic Framerate</div>
             </div>
           </div>
         </section>
@@ -246,7 +246,10 @@ export default function App() {
       <footer className="border-t border-zinc-800/80 py-8">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-zinc-500">
           <span>Subway Call · Pre-Production Shot List</span>
-          <span>{SHOTS.length} Shots · 2:00 (120 Seconds) · Three.js + Web Audio</span>
+          <span>
+            {SHOTS.length} Shots · {formatSecondsClock(totalSec)} ({totalSec} Seconds) · Three.js +
+            Web Audio
+          </span>
         </div>
       </footer>
 

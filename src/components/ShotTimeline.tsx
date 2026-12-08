@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import {
+  DeckPass,
   SHOTS,
   ShotAct,
   ShotEntry,
@@ -30,7 +31,10 @@ export function ShotTimeline({
   onOpenSheet,
 }: ShotTimelineProps) {
   const [activeAct, setActiveAct] = useState<ShotAct>('all');
+  const [deckPass, setDeckPass] = useState<DeckPass>('dof');
+  const [perShotPassOverride, setPerShotPassOverride] = useState<Record<number, DeckPass>>({});
   const [inspectorImgError, setInspectorImgError] = useState<Record<number, boolean>>({});
+  const [selectedVariantByShot, setSelectedVariantByShot] = useState<Record<number, string>>({});
 
   const visibleShots = filterShotsByAct(SHOTS, activeAct);
   const totalSeconds = getTotalRuntimeSec(SHOTS);
@@ -39,16 +43,54 @@ export function ShotTimeline({
   const matchingSheet =
     REFERENCE_SHEETS.find((sheet) => sheet.src === activeShot.referenceImage) ??
     REFERENCE_SHEETS[0];
-  const previewSrc =
-    activeShot.storyboardImage ?? activeShot.wipStoryboardImage ?? activeShot.referenceImage;
-  const activeFrameSrc = activeShot.storyboardImage ?? activeShot.wipStoryboardImage;
+  const activeVariants =
+    activeShot.wipVariants && activeShot.wipVariants.length >= 2 ? activeShot.wipVariants : null;
+  const selectedVariant = activeVariants
+    ? activeVariants.find((v) => v.id === selectedVariantByShot[activeShot.id]) ?? activeVariants[0]
+    : null;
+  const dofSrc = activeShot.dofStoryboardImage ?? activeShot.dofWipStoryboardImage;
+  const hasDofPass = Boolean(dofSrc);
+  const effectivePass: DeckPass = hasDofPass
+    ? perShotPassOverride[activeShot.id] ?? deckPass
+    : 'original';
+  const originalSrc = activeShot.storyboardImage ?? activeShot.wipStoryboardImage;
+  const activeFrameSrc =
+    effectivePass === 'dof' && dofSrc
+      ? dofSrc
+      : originalSrc ?? selectedVariant?.src;
+  const previewSrc = activeFrameSrc ?? activeShot.referenceImage;
+  const previewStatusLabel =
+    effectivePass === 'dof' && dofSrc
+      ? activeShot.dofStoryboardImage
+        ? 'Cinematic DOF (Approved)'
+        : 'Cinematic DOF (WIP Draft)'
+      : activeShot.storyboardImage
+        ? hasDofPass
+          ? 'Original Baseline (Deep Focus)'
+          : 'Approved Storyboard'
+        : selectedVariant
+          ? selectedVariant.label
+          : activeShot.wipStoryboardImage
+            ? 'In Progress (Current Working Shot)'
+            : `Reference: ${matchingSheet.title}`;
   const previewSheet: ReferenceSheet = activeFrameSrc
     ? {
-        id: `storyboard-${activeShot.code}`,
-        title: `Storyboard Frame ${activeShot.code} — ${activeShot.title}`,
-        category: activeShot.storyboardImage ? 'Approved Storyboard' : 'In Progress Storyboard',
+        id: `storyboard-${activeShot.code}-${effectivePass}${selectedVariant ? `-${selectedVariant.id}` : ''}`,
+        title: `Storyboard Frame ${activeShot.code} — ${activeShot.title}${
+          effectivePass === 'dof' && dofSrc
+            ? ' (Cinematic DOF)'
+            : hasDofPass
+              ? ' (Original Baseline)'
+              : selectedVariant
+                ? ` (${selectedVariant.label})`
+                : ''
+        }`,
+        category: previewStatusLabel,
         resolutionNote: `${activeShot.timecode} · ${activeShot.cameraFraming}`,
-        description: activeShot.action,
+        description:
+          effectivePass === 'dof' && activeShot.dofSpec
+            ? activeShot.dofSpec
+            : selectedVariant?.notes ?? activeShot.action,
         src: activeFrameSrc,
       }
     : matchingSheet;
@@ -116,7 +158,7 @@ export function ShotTimeline({
         <div>
           <p className="text-xs font-medium text-[#2dd4bf]">01. Shot Breakdown</p>
           <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight text-zinc-100">
-            2-Minute Sequence &amp; Timeline
+            Full Sequence &amp; Timeline
           </h2>
           <p className="mt-2 max-w-2xl text-sm text-zinc-400 leading-relaxed">
             Select any segment on the timeline or table row below to inspect camera framing,
@@ -124,30 +166,65 @@ export function ShotTimeline({
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Filter shots by story act"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-800 bg-[#0d0f12] p-1 self-start"
-        >
-          {ACT_TABS.map((tab) => {
-            const isSelected = activeAct === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => handleActChange(tab.id)}
-                className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2dd4bf] ${
-                  isSelected
-                    ? 'bg-[#2dd4bf] text-[#050505]'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-3 self-start">
+          <div
+            role="group"
+            aria-label="Storyboard lens pass"
+            className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-[#0d0f12] p-1"
+          >
+            {(
+              [
+                { id: 'original', label: 'Original Baseline' },
+                { id: 'dof', label: 'Cinematic DOF' },
+              ] as const
+            ).map((pass) => {
+              const isSelected = deckPass === pass.id;
+              return (
+                <button
+                  key={pass.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setDeckPass(pass.id);
+                    setPerShotPassOverride({});
+                  }}
+                  className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2dd4bf] ${
+                    isSelected
+                      ? 'bg-[#2dd4bf] text-[#050505]'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {pass.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filter shots by story act"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-800 bg-[#0d0f12] p-1"
+          >
+            {ACT_TABS.map((tab) => {
+              const isSelected = activeAct === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleActChange(tab.id)}
+                  className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2dd4bf] ${
+                    isSelected
+                      ? 'bg-[#2dd4bf] text-[#050505]'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -204,6 +281,13 @@ export function ShotTimeline({
                   Shot {activeShot.code} ({activeShot.id} of {SHOTS.length}){' '}
                   <span aria-hidden="true">·</span> {activeShot.timecode}{' '}
                   <span aria-hidden="true">·</span> {activeShot.actLabel}
+                  {hasDofPass && (
+                    <>
+                      {' '}
+                      <span aria-hidden="true">·</span>{' '}
+                      <span className="text-[#5eead4]">DOF Pass</span>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -289,11 +373,7 @@ export function ShotTimeline({
               )}
               <div className="mt-2.5 flex items-center justify-between gap-3 px-1">
                 <span className="text-xs font-medium text-zinc-200 truncate">
-                  {activeShot.storyboardImage
-                    ? 'Approved Storyboard'
-                    : activeShot.wipStoryboardImage
-                      ? 'In Progress (Current Working Shot)'
-                      : `Reference: ${matchingSheet.title}`}
+                  {previewStatusLabel}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs text-[#2dd4bf] shrink-0">
                   <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -303,6 +383,192 @@ export function ShotTimeline({
             </button>
           </div>
         </div>
+
+        {/* Side-by-Side Original Baseline vs Cinematic DOF Comparison */}
+        {hasDofPass && originalSrc && dofSrc && (
+          <div className="mt-5 border-t border-zinc-800/90 pt-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#5eead4]">
+                Compare Versions — Shot {activeShot.code}
+              </h4>
+              <span className="text-xs text-zinc-400">
+                Click either card to preview above or inspect full-screen
+              </span>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  {
+                    id: 'original' as const,
+                    label: 'Original Baseline (Deep Focus)',
+                    src: originalSrc,
+                    notes: 'Backed-up non-DOF deep-focus plate preserved from the 20-shot baseline.',
+                    dashed: false,
+                  },
+                  {
+                    id: 'dof' as const,
+                    label: activeShot.dofStoryboardImage
+                      ? 'Cinematic DOF (Approved)'
+                      : 'Cinematic DOF (WIP Draft)',
+                    src: dofSrc,
+                    notes:
+                      activeShot.dofSpec ?? 'Subtle 35mm–50mm optical depth of field pass.',
+                    dashed: Boolean(activeShot.dofWipStoryboardImage),
+                  },
+                ]
+              ).map((card) => {
+                const isSelected = effectivePass === card.id;
+                return (
+                  <div
+                    key={card.id}
+                    className={`rounded-xl border p-3 transition-colors ${
+                      isSelected
+                        ? 'border-[#2dd4bf] bg-[#2dd4bf]/8'
+                        : card.dashed
+                          ? 'border-dashed border-teal-500/40 bg-[#050505] hover:border-teal-400'
+                          : 'border-zinc-800 bg-[#050505] hover:border-zinc-700'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPerShotPassOverride((prev) => ({
+                          ...prev,
+                          [activeShot.id]: card.id,
+                        }))
+                      }
+                      aria-pressed={isSelected}
+                      className="block w-full text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2dd4bf]"
+                    >
+                      <div className="overflow-hidden rounded-lg bg-zinc-900">
+                        <img
+                          src={card.src}
+                          alt={`Shot ${activeShot.code} — ${card.label}`}
+                          referrerPolicy="no-referrer"
+                          className="aspect-video w-full object-cover"
+                        />
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-zinc-100">{card.label}</span>
+                        <span
+                          className={`font-mono text-[11px] shrink-0 ${
+                            isSelected ? 'text-[#5eead4]' : 'text-zinc-400'
+                          }`}
+                        >
+                          {isSelected ? 'ACTIVE' : 'SELECT'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-zinc-400 leading-relaxed">{card.notes}</p>
+                    </button>
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenSheet({
+                            id: `compare-${activeShot.code}-${card.id}`,
+                            title: `Shot ${activeShot.code} — ${card.label}`,
+                            category: card.label,
+                            resolutionNote: `${activeShot.timecode} · ${activeShot.cameraFraming}`,
+                            description: card.notes,
+                            src: card.src,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-xs text-[#2dd4bf] hover:text-[#5eead4] cursor-pointer"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Inspect Full-Screen
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Side-by-Side Variant Comparison */}
+        {activeVariants && (
+          <div className="mt-5 border-t border-zinc-800/90 pt-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#5eead4]">
+                Compare Variants — Shot {activeShot.code}
+              </h4>
+              <span className="text-xs text-zinc-400">
+                Select a card to preview above or open full-screen
+              </span>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {activeVariants.map((variant) => {
+                const isSelected = selectedVariant?.id === variant.id;
+                return (
+                  <div
+                    key={variant.id}
+                    className={`rounded-xl border p-3 transition-colors ${
+                      isSelected
+                        ? 'border-[#2dd4bf] bg-[#2dd4bf]/8'
+                        : 'border-dashed border-teal-500/40 bg-[#050505] hover:border-teal-400'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedVariantByShot((prev) => ({
+                          ...prev,
+                          [activeShot.id]: variant.id,
+                        }))
+                      }
+                      aria-pressed={isSelected}
+                      className="block w-full text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2dd4bf]"
+                    >
+                      <div className="overflow-hidden rounded-lg bg-zinc-900">
+                        <img
+                          src={variant.src}
+                          alt={`Shot ${activeShot.code} — ${variant.label}`}
+                          referrerPolicy="no-referrer"
+                          className="aspect-video w-full object-cover"
+                        />
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-zinc-100">{variant.label}</span>
+                        <span
+                          className={`font-mono text-[11px] shrink-0 ${
+                            isSelected ? 'text-[#5eead4]' : 'text-zinc-400'
+                          }`}
+                        >
+                          {isSelected ? 'ACTIVE' : 'SELECT'}
+                        </span>
+                      </div>
+                      {variant.notes && (
+                        <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                          {variant.notes}
+                        </p>
+                      )}
+                    </button>
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenSheet({
+                            id: `variant-${activeShot.code}-${variant.id}`,
+                            title: `Shot ${activeShot.code} — ${variant.label}`,
+                            category: 'Variant Comparison (WIP)',
+                            resolutionNote: `${activeShot.timecode} · ${activeShot.cameraFraming}`,
+                            description: variant.notes ?? activeShot.action,
+                            src: variant.src,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-xs text-[#2dd4bf] hover:text-[#5eead4] cursor-pointer"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Inspect Full-Screen
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Full Production Table */}

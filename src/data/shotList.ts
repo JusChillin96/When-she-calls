@@ -1,4 +1,12 @@
 export type ShotAct = 'all' | 'street' | 'first-call' | 'descent';
+export type DeckPass = 'original' | 'dof';
+
+export interface ShotVariant {
+  id: string;
+  label: string;
+  src: string;
+  notes?: string;
+}
 
 export interface ShotEntry {
   id: number;
@@ -19,6 +27,10 @@ export interface ShotEntry {
   referenceImage: string;
   storyboardImage?: string;
   wipStoryboardImage?: string;
+  wipVariants?: ShotVariant[];
+  dofStoryboardImage?: string;
+  dofWipStoryboardImage?: string;
+  dofSpec?: string;
 }
 
 export interface ReferenceSheet {
@@ -51,12 +63,27 @@ export const ASSET_PATHS = {
   shot0bStoryboard: '/src/assets/accepted_shots/shot_00b_no_subway_1796643224389.jpg',
   shot1aStoryboard: '/src/assets/accepted_shots/shot_01a_worms_eye_1796641951323.jpg',
   shot1bStoryboard: '/src/assets/accepted_shots/shot_01b_foreshortened_1796642161716.jpg',
-  shot1cStoryboard: '/src/assets/accepted_shots/shot_1c_passing_back_1796644094904.jpg',
+  shot1cStoryboard: '/src/assets/accepted_shots/shot_1c_passing_forward_1796729493288.jpg',
   shot02Storyboard: '/src/assets/accepted_shots/shot_02_close_ots_1796644281515.jpg',
+  shot02DofStoryboard: '/src/assets/accepted_shots_dof/shot_02_dof_ots_v3_1796731159193.jpg',
   shot03Storyboard: '/src/assets/accepted_shots/shot_03_ortho_left_1796645157712.jpg',
   shot04Storyboard: '/src/assets/accepted_shots/shot_04_blocked_34_1796650422560.jpg',
   shot05Storyboard: '/src/assets/accepted_shots/shot_05_onepoint_glance.png',
+  shot05DofStoryboard: '/src/assets/accepted_shots_dof/shot_05_dof_glance_1796732212537.jpg',
   shot06Storyboard: '/src/assets/accepted_shots/shot_06_onepoint_far_subway_1796673463271.jpg',
+  shot06DofStoryboard: '/src/assets/accepted_shots_dof/shot_06_dof_hesitation_1796732380012.jpg',
+  shot07Storyboard: '/src/assets/accepted_shots/shot_07_turn_1796676057883.jpg',
+  shot07DofStoryboard: '/src/assets/accepted_shots_dof/shot_07_dof_turn_1796732849827.jpg',
+  shot8aStoryboard: '/src/assets/accepted_shots/shot_8a_worms_eye_1796677247314.jpg',
+  shot8bStoryboard: '/src/assets/accepted_shots/shot_8b_threshold_1796681276436.jpg',
+  shot8cStoryboard: '/src/assets/accepted_shots/shot_8c_deep_wide_1796722948175.jpg',
+  shot9aStoryboard: '/src/assets/accepted_shots/shot_9a_upangle_1796724482612.jpg',
+  shot9aDofWipStoryboard: '/src/assets/images/shot_9a_dof_dark_1796733016779.jpg',
+  shot9bStoryboard: '/src/assets/accepted_shots/shot_9b_clean_1796725269145.jpg',
+  shot9cStoryboard: '/src/assets/accepted_shots/shot_9c_flashlight_1796725681541.jpg',
+  shot9dStoryboard: '/src/assets/accepted_shots/shot_9d_camera_beam_1796727415714.jpg',
+  shot10Storyboard: '/src/assets/accepted_shots/shot_10_descent_1796728240338.jpg',
+  shot11Storyboard: '/src/assets/accepted_shots/shot_11_empty_stairs_1796728889025.jpg',
 } as const;
 
 export const SHOTS: ShotEntry[] = [
@@ -161,10 +188,10 @@ export const SHOTS: ShotEntry[] = [
     cameraFraming: 'Low Rear-Angle Pivot',
     cameraMove: 'Pivots low from pavement level to watch Evan’s back as he continues past the camera',
     action:
-      'Evan’s draped black hood and dark backpack move away from the foreground down the shadowy sidewalk toward the next block.',
+      'Evan’s draped black hood and dark backpack move away from the foreground down the shadowy wet street toward the distant subway entrance glowing faintly ahead on the right.',
     expression: 'Weary Neutral (Seen From Behind)',
     lighting:
-      'Subtle rim light traces the edge of his hood and backpack straps against oppressive darkness ahead.',
+      'Subtle rim light traces the edge of his hood and backpack straps against the dark rainy street ahead, where a faint pale-teal glow leaks from the distant subway railings on the right curb.',
     audioCue:
       'Wet footsteps transition smoothly into a steady forward walking rhythm.',
     referenceImage: ASSET_PATHS.turnaround,
@@ -191,6 +218,9 @@ export const SHOTS: ShotEntry[] = [
       'Steady wet sidewalk footsteps; subtle low urban night hum.',
     referenceImage: ASSET_PATHS.turnaround,
     storyboardImage: ASSET_PATHS.shot02Storyboard,
+    dofStoryboardImage: ASSET_PATHS.shot02DofStoryboard,
+    dofSpec:
+      '50mm subtle DOF — approaching subway entrance sharp; near foreground hood and distant street softly defocused.',
   },
   {
     id: 7,
@@ -257,6 +287,9 @@ export const SHOTS: ShotEntry[] = [
       'Tense quiet beneath steady rain, soft weary exhale, faint wet jacket rustle.',
     referenceImage: ASSET_PATHS.expressions,
     storyboardImage: ASSET_PATHS.shot05Storyboard,
+    dofStoryboardImage: ASSET_PATHS.shot05DofStoryboard,
+    dofSpec:
+      '50mm subtle DOF — Evan’s face and side-eye glance sharp; receding one-point street, teal subway tube, and amber lamps softly blurred.',
   },
   {
     id: 10,
@@ -279,6 +312,9 @@ export const SHOTS: ShotEntry[] = [
       'Slow wet footsteps stop dead at 1:24; cavern-echoed whisper "Evan..." drifts up from the subway.',
     referenceImage: ASSET_PATHS.turnaround,
     storyboardImage: ASSET_PATHS.shot06Storyboard,
+    dofStoryboardImage: ASSET_PATHS.shot06DofStoryboard,
+    dofSpec:
+      '50mm subtle DOF — frozen wide-eyed expression sharp; distant misty subway entrance and receding amber lamps softened into shallow bokeh.',
   },
   {
     id: 11,
@@ -290,79 +326,221 @@ export const SHOTS: ShotEntry[] = [
     endSec: 97,
     timecode: '1:29 – 1:37',
     durationSec: 8,
-    cameraFraming: 'Slow Push-In Medium',
-    cameraMove: 'Arcs slightly while drifting inward as he turns toward the station',
+    cameraFraming: 'Slow Push-In Chest-Up Medium',
+    cameraMove: 'Arcs slightly while drifting inward as he pivots toward the station',
     action:
       'Stands frozen for a beat, then slowly pivots 180 degrees to face the subway entrance, posture heavy and guarded.',
     expression: 'Quiet Dread',
     lighting:
-      'Pale-teal stairwell glow catches his blue jeans, hoodie front, and pale face against the pitch-black street behind him.',
+      'Pale-teal stairwell glow catches his pale face, hood rim, backpack straps, and hoodie front against the dark wet street behind him.',
     audioCue:
       'Deep, low tunnel air hum begins rising slowly beneath the rain.',
     referenceImage: ASSET_PATHS.expressions,
+    storyboardImage: ASSET_PATHS.shot07Storyboard,
+    dofStoryboardImage: ASSET_PATHS.shot07DofStoryboard,
+    dofSpec:
+      '50mm subtle DOF — Evan’s turning 3/4 face and hood overhang crisp; misty subway entrance and distant streetlamps softly defocused.',
   },
   {
     id: 12,
-    code: '08',
-    title: 'Walking Back & Threshold',
+    code: '8a',
+    title: 'Worm’s-Eye Subway Approach',
     act: 'descent',
     actLabel: 'Name Call & Descent',
     startSec: 97,
-    endSec: 105,
-    timecode: '1:37 – 1:45',
-    durationSec: 8,
-    cameraFraming: 'Head-On Subway Entrance Medium',
-    cameraMove: 'Frames his slow approach from near the railings, easing aside as he reaches the top step',
+    endSec: 102,
+    timecode: '1:37 – 1:42',
+    durationSec: 5,
+    cameraFraming: 'Worm’s-Eye Low-Angle Foreground',
+    cameraMove: 'Locked inches above wet pavement; glowing subway entrance sits off-center to the left',
     action:
-      'Walks deliberately back to the subway entrance and pauses right at the edge of the top concrete step, peering into the black abyss.',
-    expression: 'Focused Squint',
+      'Only Evan’s lower legs in blue jeans and worn boots fill the right foreground, looming large near the lens as he walks past toward the subway on the left.',
+    expression: 'None (Lower Legs Cropped)',
     lighting:
-      'Fluorescent tube inside the opening casts stark downward shadows across his face and rusted rails.',
+      'Pale-teal fluorescent glow spills from the left subway opening across wet puddles and grazes his jeans and boots.',
     audioCue:
-      'Slow heavy footsteps stopping at the concrete edge; harsh fluorescent buzz overhead.',
+      'Heavy wet concrete footsteps striding close past the lens toward the stairwell.',
     referenceImage: ASSET_PATHS.setting,
+    storyboardImage: ASSET_PATHS.shot8aStoryboard,
   },
   {
     id: 13,
-    code: '09',
-    title: 'Backpack & Flashlight',
+    code: '8b',
+    title: 'Threshold — Locked Wide',
     act: 'descent',
     actLabel: 'Name Call & Descent',
-    startSec: 105,
-    endSec: 112,
-    timecode: '1:45 – 1:52',
-    durationSec: 7,
-    cameraFraming: 'Tight 3/4 Over-Shoulder',
-    cameraMove: 'Angled past his shoulder down into the pitch-black stairwell',
+    startSec: 102,
+    endSec: 106,
+    timecode: '1:42 – 1:46',
+    durationSec: 4,
+    cameraFraming: 'Locked Worm’s-Eye Wide (Same Frame as 8a)',
+    cameraMove: 'Identical motionless camera position from Shot 8a with subway off-center left',
     action:
-      'Hesitates, pulls his right hand from his hoodie pocket, reaches back into the backpack side pocket, brings out a flashlight, and clicks it on.',
-    expression: 'Frozen Unease',
+      'Evan now stands small in the distance right in front of the subway entrance, paused centered on the top concrete lip looking down into the stairs.',
+    expression: 'Guarded Listening (Distant Silhouette)',
     lighting:
-      'Sharp warm-white translucent flashlight cone punches into the dark stairwell below the pale-teal tube.',
+      'Subway tube backlights his small figure into a dark silhouette with crisp pale-teal rim light around his hood, shoulders, backpack, and jeans.',
     audioCue:
-      'Backpack zipper and cloth rustle, followed by a crisp metallic flashlight click.',
-    referenceImage: ASSET_PATHS.turnaround,
+      'Footsteps halt at the concrete edge; distant fluorescent buzz and low tunnel draft.',
+    referenceImage: ASSET_PATHS.setting,
+    storyboardImage: ASSET_PATHS.shot8bStoryboard,
   },
   {
     id: 14,
+    code: '8c',
+    title: 'Looking Up From the Stairs',
+    act: 'descent',
+    actLabel: 'Name Call & Descent',
+    startSec: 106,
+    endSec: 111,
+    timecode: '1:46 – 1:51',
+    durationSec: 5,
+    cameraFraming: 'Wide Low-Angle Deep Stairwell Up-Shot',
+    cameraMove: 'Low wide-angle lens pulled deep under the dark stairwell overhang, tilted steeply up past long wet steps and rusted rails toward Evan',
+    action:
+      'Evan stands as a lone figure at the top threshold peering down into the pitch-black stairwell, frozen above the descent.',
+    expression: 'Focused Squint',
+    lighting:
+      'Off-frame pale-green fluorescent uplight washes the concrete walls and illuminates his face, hood interior, chest, and jeans against the dark rainy street behind him.',
+    audioCue:
+      'Sharp 60Hz fluorescent hum overhead and hollow stairwell air drone.',
+    referenceImage: ASSET_PATHS.setting,
+    storyboardImage: ASSET_PATHS.shot8cStoryboard,
+  },
+  {
+    id: 15,
+    code: '9a',
+    title: 'Threshold Hesitation',
+    act: 'descent',
+    actLabel: 'Name Call & Descent',
+    startSec: 111,
+    endSec: 114,
+    timecode: '1:51 – 1:54',
+    durationSec: 3,
+    cameraFraming: 'Tight Upward Threshold Close-Up',
+    cameraMove: 'Steeper upward head-and-shoulders close-up from inside the stairwell looking up under Evan’s hood against the dark street',
+    action:
+      'Evan freezes at the top step peering down into the abyss, weighing the descent before deciding to reach for his light.',
+    expression: 'Frozen Unease',
+    lighting:
+      'Pale-green fluorescent uplight washes his chin, cheekbones, nose bridge, and hood rim with only dark rainy buildings and night sky behind him.',
+    audioCue:
+      'Hollow stairwell hum and quiet tense breath underneath the steady rain.',
+    referenceImage: ASSET_PATHS.expressions,
+    storyboardImage: ASSET_PATHS.shot9aStoryboard,
+    dofWipStoryboardImage: ASSET_PATHS.shot9aDofWipStoryboard,
+    dofSpec:
+      '50mm subtle DOF — Evan’s green-lit close-up face and hood rim crisp; dark unlit apartment facades and night mist softened behind him.',
+  },
+  {
+    id: 16,
+    code: '9b',
+    title: 'Reaching Into Backpack',
+    act: 'descent',
+    actLabel: 'Name Call & Descent',
+    startSec: 114,
+    endSec: 117,
+    timecode: '1:54 – 1:57',
+    durationSec: 3,
+    cameraFraming: 'Macro Rear-3/4 Backpack Side-Pocket Close-Up',
+    cameraMove: 'Tight shallow-depth macro framed on the lower backpack side pocket, sleeve cuff, and reaching right hand',
+    action:
+      'Pulls his right hand out of his hoodie pocket and reaches back into the open dark backpack side pocket.',
+    expression: 'None (Hand & Backpack Insert)',
+    lighting:
+      'Soft out-of-focus pale-green stairwell glow rises from below-right across his sleeve cuff and open pocket against the dark rainy street behind.',
+    audioCue:
+      'Sharp hoodie fabric brush followed by backpack pocket zipper and cloth rustle.',
+    referenceImage: ASSET_PATHS.turnaround,
+    storyboardImage: ASSET_PATHS.shot9bStoryboard,
+  },
+  {
+    id: 17,
+    code: '9c',
+    title: 'Drawing the Flashlight',
+    act: 'descent',
+    actLabel: 'Name Call & Descent',
+    startSec: 117,
+    endSec: 120,
+    timecode: '1:57 – 2:00',
+    durationSec: 3,
+    cameraFraming: 'Macro Rear-3/4 Hand & Flashlight Close-Up',
+    cameraMove: 'Matched macro angle from Shot 9b as his hand pulls the dark flashlight clear of the pocket',
+    action:
+      'Draws the compact, unlit dark gunmetal flashlight cleanly out of the open backpack side pocket.',
+    expression: 'None (Hand & Prop Insert)',
+    lighting:
+      'Soft pale-green stairwell bokeh glow grazes his faceted knuckles, sleeve cuff, and the unlit flashlight barrel.',
+    audioCue:
+      'Fabric rustle as the flashlight clears the pocket rim.',
+    referenceImage: ASSET_PATHS.turnaround,
+    storyboardImage: ASSET_PATHS.shot9cStoryboard,
+  },
+  {
+    id: 18,
+    code: '9d',
+    title: 'Flashlight Beam Into the Stairs',
+    act: 'descent',
+    actLabel: 'Name Call & Descent',
+    startSec: 120,
+    endSec: 124,
+    timecode: '2:00 – 2:04',
+    durationSec: 4,
+    cameraFraming: 'Wide Deep Stairwell Up-Shot (Matched to 8c)',
+    cameraMove: 'Same low wide-angle deep stairwell frame as Shot 8c looking steeply up at Evan under the ceiling overhang',
+    action:
+      'Standing at the top threshold, Evan clicks the flashlight on in his right hand and angles it downward toward the center concrete steps and camera lens, casting a bright warm glare halo.',
+    expression: 'Focused Squint',
+    lighting:
+      'Significantly darkened stairwell walls sink into deep shadow while the warm-white flashlight cone and glare halo flood the center steps toward the lens.',
+    audioCue:
+      'Crisp metallic flashlight click cuts through the fluorescent hum as the beam sweeps the steps.',
+    referenceImage: ASSET_PATHS.setting,
+    storyboardImage: ASSET_PATHS.shot9dStoryboard,
+  },
+  {
+    id: 19,
     code: '10',
     title: 'Slow Descent & End Scene',
     act: 'descent',
     actLabel: 'Name Call & Descent',
-    startSec: 112,
-    endSec: 120,
-    timecode: '1:52 – 2:00',
+    startSec: 124,
+    endSec: 132,
+    timecode: '2:04 – 2:12',
     durationSec: 8,
-    cameraFraming: 'High-Angle Down-the-Stairs POV',
-    cameraMove: 'Watches motionless from above the top railing as he descends out of frame',
+    cameraFraming: 'Centered High-Angle Down-the-Stairs POV',
+    cameraMove: 'Watches motionless centered just above the top step and rusted railings looking straight down as he descends into the dark',
     action:
-      'Slowly steps down the wet concrete stairs, sweeping the flashlight beam left and right across the damp walls until darkness swallows him. Fade to black.',
+      'Halfway down the wet concrete stairs, Evan descends steadily with his back to the camera, sweeping the warm-white flashlight beam in his right hand across the damp right wall and lower steps as he disappears downward.',
     expression: 'Frozen Unease (Hidden Under Hood)',
     lighting:
-      'Moving flashlight beam carves stark low-poly shadows down the stairs while rain continues above.',
+      'Dimmed stairwell overhang sinks into near darkness while his right-hand warm-white flashlight beam sweeps across the damp concrete wall above the pitch-black bottom void and rain falls at the top threshold.',
     audioCue:
-      'Heavy echoing stair footsteps receding downward + deep sub-bass tunnel hum fading to silence.',
+      'Heavy echoing stair footsteps receding downward beneath the steady rain.',
     referenceImage: ASSET_PATHS.setting,
+    storyboardImage: ASSET_PATHS.shot10Storyboard,
+  },
+  {
+    id: 20,
+    code: '11',
+    title: 'Empty Stairwell — Descended',
+    act: 'descent',
+    actLabel: 'Name Call & Descent',
+    startSec: 132,
+    endSec: 138,
+    timecode: '2:12 – 2:18',
+    durationSec: 6,
+    cameraFraming: 'Centered High-Angle Match Cut (Same Frame as 10)',
+    cameraMove: 'Locked motionless in the exact same overhead stairwell position from Shot 10',
+    action:
+      'The stairwell is now completely empty—Evan and his flashlight beam are gone into the dark tunnel below, leaving only rain-slick puddles and falling rain before fading to black.',
+    expression: 'None (Empty Stairwell)',
+    lighting:
+      'Dim pale-teal fluorescent tube flickers weakly above the empty wet steps and damp concrete walls while the bottom landing drops into an impenetrable pitch-black void.',
+    audioCue:
+      'Faint echoing footsteps fade out below; weak 60Hz fluorescent flicker buzz and steady rain fade to silence.',
+    referenceImage: ASSET_PATHS.setting,
+    storyboardImage: ASSET_PATHS.shot11Storyboard,
   },
 ];
 
@@ -409,16 +587,16 @@ export const AUDIO_LAYERS: AudioLayer[] = [
   {
     id: 'rain',
     name: 'Continuous Rain & Wet Asphalt Bed',
-    triggerWindow: '0:00 – 2:00',
+    triggerWindow: '0:00 – 2:18',
     synthesisMethod: 'Filtered pink/white noise + randomized droplet impulses',
     role: 'Grounds the oppressive night atmosphere and softens subtly as Evan steps under the stairwell canopy.',
   },
   {
     id: 'footsteps',
     name: 'Stride-Synced Wet Footsteps',
-    triggerWindow: '0:03 – 1:59',
+    triggerWindow: '0:03 – 2:15',
     synthesisMethod: 'Bandpass noise transients + low concrete thud',
-    role: 'Starts faintly in the empty Shot 0a street, swells past the lens in 1b, stops dead at 0:54 and 1:24, then echoes down the stairs at 1:52.',
+    role: 'Starts faintly in the empty Shot 0a street, swells past the lens in 1b, stops dead at 0:54 and 1:24, then echoes down the stairs at 2:04 before fading out below.',
   },
   {
     id: 'first-call',
@@ -437,9 +615,9 @@ export const AUDIO_LAYERS: AudioLayer[] = [
   {
     id: 'props',
     name: 'Fluorescent Buzz, Backpack & Flashlight',
-    triggerWindow: '0:59 – 2:00',
+    triggerWindow: '0:59 – 2:18',
     synthesisMethod: '60Hz saw/hum flicker + cloth foley + sharp switch transient',
-    role: 'Punctuates the threshold hesitation right before the flashlight beam cuts into the dark.',
+    role: 'Punctuates the threshold hesitation right before the flashlight beam cuts into the dark, then lingers faintly over the empty stairs.',
   },
 ];
 
@@ -478,26 +656,40 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
   const totalSec = getTotalRuntimeSec(shots);
   const firstShot = shots[0];
   const serializedShots = JSON.stringify(
-    shots.map((shot) => ({
-      id: shot.id,
-      code: shot.code,
-      title: shot.title,
-      actLabel: shot.actLabel,
-      timecode: shot.timecode,
-      durationSec: shot.durationSec,
-      cameraFraming: shot.cameraFraming,
-      cameraMove: shot.cameraMove,
-      action: shot.action,
-      expression: shot.expression,
-      lighting: shot.lighting,
-      audioCue: shot.audioCue,
-      previewSrc: shot.storyboardImage ?? shot.wipStoryboardImage ?? shot.referenceImage,
-      previewStatus: shot.storyboardImage
-        ? 'Approved Storyboard'
-        : shot.wipStoryboardImage
-          ? 'In Progress (Current Working Shot)'
-          : 'Reference Sheet (Storyboard Pending)',
-    }))
+    shots.map((shot) => {
+      const originalSrc = shot.storyboardImage ?? shot.wipStoryboardImage ?? shot.referenceImage;
+      const dofSrc = shot.dofStoryboardImage ?? shot.dofWipStoryboardImage ?? null;
+      return {
+        id: shot.id,
+        code: shot.code,
+        title: shot.title,
+        actLabel: shot.actLabel,
+        timecode: shot.timecode,
+        durationSec: shot.durationSec,
+        cameraFraming: shot.cameraFraming,
+        cameraMove: shot.cameraMove,
+        action: shot.action,
+        expression: shot.expression,
+        lighting: shot.lighting,
+        audioCue: shot.audioCue,
+        previewSrc: originalSrc,
+        previewStatus: shot.storyboardImage
+          ? dofSrc
+            ? 'Original Baseline (Deep Focus)'
+            : 'Approved Storyboard'
+          : shot.wipStoryboardImage
+            ? 'In Progress (Current Working Shot)'
+            : 'Reference Sheet (Storyboard Pending)',
+        dofSrc,
+        dofStatus: shot.dofStoryboardImage
+          ? 'Cinematic DOF (Approved)'
+          : shot.dofWipStoryboardImage
+            ? 'Cinematic DOF (WIP Draft)'
+            : null,
+        dofSpec: shot.dofSpec ?? null,
+        wipVariants: shot.wipVariants ?? [],
+      };
+    })
   ).replaceAll('<', '\\u003c');
 
   const rows = shots
@@ -517,15 +709,21 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
 
   const storyboardFigures = shots
     .map((shot, index) => {
-      const frameSrc = shot.storyboardImage ?? shot.wipStoryboardImage;
+      const dofSrc = shot.dofStoryboardImage ?? shot.dofWipStoryboardImage;
+      const baseSrc = shot.storyboardImage ?? shot.wipStoryboardImage;
+      const frameSrc = dofSrc ?? baseSrc;
       if (!frameSrc) return '';
-      const isWip = !shot.storyboardImage && Boolean(shot.wipStoryboardImage);
+      const isWip = (!shot.storyboardImage && Boolean(shot.wipStoryboardImage)) || Boolean(shot.dofWipStoryboardImage);
       const figClasses = [index === 0 ? 'is-active' : '', isWip ? 'is-wip' : '']
         .filter(Boolean)
         .join(' ');
-      const caption = isWip
-        ? `Storyboard ${escapeHtml(shot.code)} (In Progress) — ${escapeHtml(shot.title)}`
-        : `Storyboard ${escapeHtml(shot.code)} — ${escapeHtml(shot.title)}`;
+      const caption = shot.dofWipStoryboardImage
+        ? `Storyboard ${escapeHtml(shot.code)} (Cinematic DOF WIP) — ${escapeHtml(shot.title)}`
+        : shot.dofStoryboardImage
+          ? `Storyboard ${escapeHtml(shot.code)} (Cinematic DOF) — ${escapeHtml(shot.title)}`
+          : !shot.storyboardImage && shot.wipStoryboardImage
+            ? `Storyboard ${escapeHtml(shot.code)} (In Progress) — ${escapeHtml(shot.title)}`
+            : `Storyboard ${escapeHtml(shot.code)} — ${escapeHtml(shot.title)}`;
       return `
       <figure data-shot-index="${index}"${figClasses ? ` class="${figClasses}"` : ''}>
         <img src="${escapeHtml(frameSrc)}" alt="${caption}" />
@@ -536,20 +734,28 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
     .join('\n');
 
   const initialPreview = firstShot
-    ? firstShot.storyboardImage ?? firstShot.wipStoryboardImage ?? firstShot.referenceImage
+    ? firstShot.dofStoryboardImage ??
+      firstShot.dofWipStoryboardImage ??
+      firstShot.storyboardImage ??
+      firstShot.wipStoryboardImage ??
+      firstShot.referenceImage
     : '';
-  const initialPreviewLabel = firstShot?.storyboardImage
-    ? 'Approved Storyboard'
-    : firstShot?.wipStoryboardImage
-      ? 'In Progress (Current Working Shot)'
-      : 'Reference Sheet (Storyboard Pending)';
+  const initialPreviewLabel = firstShot?.dofStoryboardImage
+    ? 'Cinematic DOF (Approved)'
+    : firstShot?.dofWipStoryboardImage
+      ? 'Cinematic DOF (WIP Draft)'
+      : firstShot?.storyboardImage
+        ? 'Approved Storyboard'
+        : firstShot?.wipStoryboardImage
+          ? 'In Progress (Current Working Shot)'
+          : 'Reference Sheet (Storyboard Pending)';
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Subway Call — 2-Minute Shot List</title>
+  <title>Subway Call — Production Shot List (${formatSecondsClock(totalSec)})</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -595,6 +801,35 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
       border-bottom: 1px solid #1f242c;
       margin-bottom: 18px;
     }
+    .deck-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .pass-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid #27272a;
+      background: #0d0f12;
+    }
+    .pass-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: #a1a1aa;
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .pass-btn:hover { color: #f4f4f5; }
+    .pass-btn.is-active { background: #2dd4bf; color: #050505; }
     .nav-controls { display: flex; align-items: center; gap: 8px; }
     .key-hint { color: #a1a1aa; font-size: 12px; margin-right: 6px; }
     .nav-btn {
@@ -653,6 +888,72 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
       font-size: 12px;
       color: #a1a1aa;
     }
+    .compare-section {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid #1f242c;
+    }
+    .compare-section[hidden] { display: none; }
+    .compare-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .compare-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #5eead4;
+      letter-spacing: 0.02em;
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .compare-card {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px dashed rgba(45, 212, 191, 0.45);
+      background: #050505;
+      color: #f4f4f5;
+      cursor: pointer;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .compare-card:hover { border-color: #2dd4bf; background: #0d1117; }
+    .compare-card.is-selected {
+      border-style: solid;
+      border-color: #2dd4bf;
+      background: rgba(45, 212, 191, 0.08);
+    }
+    .compare-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #0b0d10;
+    }
+    .compare-card-head {
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .compare-card-note {
+      margin-top: 4px;
+      font-size: 12px;
+      color: #a1a1aa;
+      line-height: 1.45;
+    }
     table { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 44px; }
     th {
       text-align: left;
@@ -684,7 +985,7 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
     figcaption { padding: 12px 14px; font-size: 13px; color: #d4d4d8; }
     @media print {
       body { background: #fff; color: #111; }
-      .deck, .nav-controls { display: none; }
+      .deck, .nav-controls, .pass-switch { display: none; }
       .muted { color: #444; }
       .expr { color: #0f766e; }
       th, td { border-color: #d4d4d8; }
@@ -696,18 +997,24 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
     <header>
       <div>
         <h1>Subway Call — Production Shot List</h1>
-        <div class="meta">Protagonist: Evan &middot; Style: Procedural Flat-Shaded Low-Poly &middot; Audio: Web Audio (No Subtitles)</div>
+        <div class="meta">Protagonist: Evan &middot; Style: Procedural Flat-Shaded Low-Poly &middot; Target: 24 fps &middot; Audio: Web Audio (No Subtitles)</div>
       </div>
-      <div class="meta mono">${shots.length} Shots &middot; ${formatSecondsClock(totalSec)} (${totalSec}s)</div>
+      <div class="meta mono">${shots.length} Shots &middot; ${formatSecondsClock(totalSec)} (${totalSec}s) &middot; 24 fps</div>
     </header>
 
     <section class="deck" aria-label="Interactive shot inspector">
       <div class="deck-top">
         <div class="meta mono" id="deck-counter">${firstShot ? `Shot ${escapeHtml(firstShot.code)} (1 of ${shots.length}) · ${escapeHtml(firstShot.timecode)} · ${escapeHtml(firstShot.actLabel)}` : ''}</div>
-        <div class="nav-controls">
-          <span class="key-hint mono">← / → Arrow Keys</span>
-          <button type="button" class="nav-btn" id="prev-shot" aria-label="Previous shot">← Prev</button>
-          <button type="button" class="nav-btn" id="next-shot" aria-label="Next shot">Next →</button>
+        <div class="deck-actions">
+          <div class="pass-switch" role="group" aria-label="Storyboard lens pass">
+            <button type="button" class="pass-btn" id="pass-original">Original Baseline</button>
+            <button type="button" class="pass-btn is-active" id="pass-dof">Cinematic DOF</button>
+          </div>
+          <div class="nav-controls">
+            <span class="key-hint mono">← / → Arrow Keys</span>
+            <button type="button" class="nav-btn" id="prev-shot" aria-label="Previous shot">← Prev</button>
+            <button type="button" class="nav-btn" id="next-shot" aria-label="Next shot">Next →</button>
+          </div>
         </div>
       </div>
       <div class="deck-grid">
@@ -742,6 +1049,13 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
           </div>
         </div>
       </div>
+      <div class="compare-section" id="deck-compare" hidden>
+        <div class="compare-header">
+          <span class="compare-title" id="deck-compare-title">Compare Versions</span>
+          <span class="muted">Click either card to preview in the main viewer above</span>
+        </div>
+        <div class="compare-grid" id="deck-compare-grid"></div>
+      </div>
     </section>
 
     <table>
@@ -768,6 +1082,7 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
     (function () {
       const SHOTS = ${serializedShots};
       let currentIndex = 0;
+      let globalPass = 'dof';
 
       const counterEl = document.getElementById('deck-counter');
       const titleEl = document.getElementById('deck-title');
@@ -780,16 +1095,133 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
       const imgEl = document.getElementById('deck-img');
       const mediaLabelEl = document.getElementById('deck-media-label');
       const mediaCodeEl = document.getElementById('deck-media-code');
+      const compareEl = document.getElementById('deck-compare');
+      const compareTitleEl = document.getElementById('deck-compare-title');
+      const compareGridEl = document.getElementById('deck-compare-grid');
+      const passOriginalBtn = document.getElementById('pass-original');
+      const passDofBtn = document.getElementById('pass-dof');
       const prevBtn = document.getElementById('prev-shot');
       const nextBtn = document.getElementById('next-shot');
       const rows = Array.from(document.querySelectorAll('tbody tr[data-shot-index]'));
       const figures = Array.from(document.querySelectorAll('figure[data-shot-index]'));
+      const selectedVariantByCode = {};
+      const perShotPassOverride = {};
+
+      function getEffectivePass(shot) {
+        if (!shot.dofSrc) return 'original';
+        return perShotPassOverride[shot.code] || globalPass;
+      }
+
+      function syncGalleryFigures() {
+        figures.forEach(function (fig) {
+          const idx = Number(fig.getAttribute('data-shot-index'));
+          const shot = SHOTS[idx];
+          if (!shot) return;
+          const img = fig.querySelector('img');
+          const cap = fig.querySelector('figcaption');
+          const useDof = globalPass === 'dof' && Boolean(shot.dofSrc);
+          const nextSrc = useDof ? shot.dofSrc : shot.previewSrc;
+          if (img && nextSrc) img.src = nextSrc;
+          if (cap) {
+            cap.textContent = useDof
+              ? 'Storyboard ' + shot.code + ' (' + (shot.dofStatus || 'Cinematic DOF') + ') — ' + shot.title
+              : 'Storyboard ' + shot.code + ' — ' + shot.title;
+          }
+          fig.classList.toggle('is-active', idx === currentIndex);
+        });
+      }
+
+      function renderCompare(shot) {
+        const variants = Array.isArray(shot.wipVariants) ? shot.wipVariants : [];
+        let compareItems = [];
+        let activeId = null;
+
+        if (shot.dofSrc) {
+          const eff = getEffectivePass(shot);
+          activeId = eff;
+          compareItems = [
+            {
+              id: 'original',
+              label: 'Original Baseline (Deep Focus)',
+              src: shot.previewSrc,
+              notes: 'Backed-up non-DOF deep-focus plate preserved from the baseline pass.'
+            },
+            {
+              id: 'dof',
+              label: shot.dofStatus || 'Cinematic DOF (35–50mm)',
+              src: shot.dofSrc,
+              notes: shot.dofSpec || 'Subtle 35mm–50mm optical depth of field.'
+            }
+          ];
+        } else if (variants.length >= 2) {
+          compareItems = variants;
+          activeId = selectedVariantByCode[shot.code] || variants[0].id;
+        }
+
+        if (compareItems.length < 2) {
+          compareEl.hidden = true;
+          compareGridEl.replaceChildren();
+          return;
+        }
+
+        compareEl.hidden = false;
+        compareTitleEl.textContent = 'Compare Versions — Shot ' + shot.code;
+        compareGridEl.replaceChildren();
+
+        compareItems.forEach(function (item) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'compare-card' + (item.id === activeId ? ' is-selected' : '');
+          const img = document.createElement('img');
+          img.src = item.src;
+          img.alt = 'Shot ' + shot.code + ' — ' + item.label;
+          img.referrerPolicy = 'no-referrer';
+          const head = document.createElement('div');
+          head.className = 'compare-card-head';
+          const titleSpan = document.createElement('span');
+          titleSpan.textContent = item.label;
+          const badgeSpan = document.createElement('span');
+          badgeSpan.className = 'mono';
+          badgeSpan.style.color = item.id === activeId ? '#5eead4' : '#a1a1aa';
+          badgeSpan.style.fontSize = '11px';
+          badgeSpan.textContent = item.id === activeId ? 'ACTIVE' : 'SELECT';
+          head.appendChild(titleSpan);
+          head.appendChild(badgeSpan);
+          btn.appendChild(img);
+          btn.appendChild(head);
+          if (item.notes) {
+            const noteEl = document.createElement('div');
+            noteEl.className = 'compare-card-note';
+            noteEl.textContent = item.notes;
+            btn.appendChild(noteEl);
+          }
+          btn.addEventListener('click', function () {
+            if (shot.dofSrc) {
+              perShotPassOverride[shot.code] = item.id;
+            } else {
+              selectedVariantByCode[shot.code] = item.id;
+            }
+            renderShot(currentIndex, false);
+          });
+          compareGridEl.appendChild(btn);
+        });
+      }
 
       function renderShot(nextIndex, scrollRow) {
         if (!SHOTS.length) return;
         currentIndex = Math.max(0, Math.min(nextIndex, SHOTS.length - 1));
         const shot = SHOTS[currentIndex];
-        counterEl.textContent = 'Shot ' + shot.code + ' (' + (currentIndex + 1) + ' of ' + SHOTS.length + ') · ' + shot.timecode + ' · ' + shot.actLabel;
+        const variants = Array.isArray(shot.wipVariants) ? shot.wipVariants : [];
+        const activeVariant = variants.length >= 2
+          ? (variants.find(function (v) { return v.id === selectedVariantByCode[shot.code]; }) || variants[0])
+          : null;
+        const effPass = getEffectivePass(shot);
+        const useDof = effPass === 'dof' && Boolean(shot.dofSrc);
+
+        passOriginalBtn.classList.toggle('is-active', globalPass === 'original');
+        passDofBtn.classList.toggle('is-active', globalPass === 'dof');
+
+        counterEl.textContent = 'Shot ' + shot.code + ' (' + (currentIndex + 1) + ' of ' + SHOTS.length + ') · ' + shot.timecode + ' · ' + shot.actLabel + (shot.dofSrc ? ' · DOF Available' : '');
         titleEl.textContent = shot.title;
         actionEl.textContent = shot.action;
         cameraEl.textContent = shot.cameraFraming;
@@ -797,24 +1229,34 @@ export function buildStandaloneShotListHtml(shots: ShotEntry[] = SHOTS): string 
         exprEl.textContent = shot.expression;
         lightEl.textContent = shot.lighting;
         audioEl.textContent = shot.audioCue;
-        imgEl.src = shot.previewSrc;
-        imgEl.alt = 'Shot ' + shot.code + ': ' + shot.title;
-        mediaLabelEl.textContent = shot.previewStatus;
+        imgEl.src = useDof ? shot.dofSrc : (activeVariant ? activeVariant.src : shot.previewSrc);
+        imgEl.alt = 'Shot ' + shot.code + ': ' + shot.title + (useDof ? ' (Cinematic DOF)' : (activeVariant ? ' (' + activeVariant.label + ')' : ''));
+        mediaLabelEl.textContent = useDof ? (shot.dofStatus || 'Cinematic DOF') : (activeVariant ? activeVariant.label : shot.previewStatus);
         mediaCodeEl.textContent = '#' + shot.code;
         prevBtn.disabled = currentIndex === 0;
         nextBtn.disabled = currentIndex === SHOTS.length - 1;
+        renderCompare(shot);
 
         rows.forEach(function (row, idx) {
           row.classList.toggle('is-active', idx === currentIndex);
         });
-        figures.forEach(function (fig) {
-          fig.classList.toggle('is-active', Number(fig.getAttribute('data-shot-index')) === currentIndex);
-        });
+        syncGalleryFigures();
 
         if (scrollRow && rows[currentIndex]) {
           rows[currentIndex].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
       }
+
+      passOriginalBtn.addEventListener('click', function () {
+        globalPass = 'original';
+        Object.keys(perShotPassOverride).forEach(function (k) { delete perShotPassOverride[k]; });
+        renderShot(currentIndex, false);
+      });
+      passDofBtn.addEventListener('click', function () {
+        globalPass = 'dof';
+        Object.keys(perShotPassOverride).forEach(function (k) { delete perShotPassOverride[k]; });
+        renderShot(currentIndex, false);
+      });
 
       prevBtn.addEventListener('click', function () { renderShot(currentIndex - 1, false); });
       nextBtn.addEventListener('click', function () { renderShot(currentIndex + 1, false); });
