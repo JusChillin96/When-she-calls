@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { EvanArmsHandsRig } from './evanArmsHands';
 import { EvanBackpackFlashlightRig } from './evanBackpackFlashlight';
-import { EvanExpressionId } from './evanRigTypes';
-import { EvanHeadShellRig } from './evanHeadShell';
+import {
+  EvanExpressionId,
+  getExpressionFacialControls,
+} from '../types';
+import { EvanHeadShellRig, HeadShellFacialWeights } from './evanHeadShell';
 import { EvanHoodRig } from './evanHood';
 import { EvanLegsBootsRig } from './evanLegsBoots';
 import {
@@ -26,6 +29,7 @@ export interface SkinnedHeadShellHandles {
   earsMesh: THREE.SkinnedMesh;
   neckMesh: THREE.SkinnedMesh;
   setExpression: (expressionId: EvanExpressionId) => void;
+  setFacialControls: (weights: HeadShellFacialWeights) => void;
   dispose: () => void;
 }
 
@@ -38,24 +42,23 @@ export function createSkinnedHeadShellMeshes(
   const srcEarsMesh = source.group.getObjectByName('Evan_Ears') as THREE.Mesh;
   const srcNeckMesh = source.group.getObjectByName('Evan_Neck') as THREE.Mesh;
 
-  // source.geometries order: [closed, quietExhale, focusedSquint, tenseHesitation, quietDread, frozenUnease, ears, neck]
-  const skinnedHeadGeos = source.geometries.slice(0, 6).map((geo) => {
-    const cloned = geo.clone();
-    cloned.translate(0, EVAN_BIND_PELVIS_Y, 0);
-    applySkinAttributesToGeometry(cloned, 0, (_wp, out) => {
-      out.push([b.head, 1.0]);
-    });
-    cloned.computeBoundingBox();
-    cloned.computeBoundingSphere();
-    return cloned;
+  const skinnedHeadGeo = source.headGeometry.clone();
+  skinnedHeadGeo.translate(0, EVAN_BIND_PELVIS_Y, 0);
+  // Relative morph deltas are invariant to uniform base translation, preserve flag and names explicitly
+  skinnedHeadGeo.morphTargetsRelative = true;
+  applySkinAttributesToGeometry(skinnedHeadGeo, 0, (_wp, out) => {
+    out.push([b.head, 1.0]);
   });
+  skinnedHeadGeo.computeBoundingBox();
+  skinnedHeadGeo.computeBoundingSphere();
 
-  const headMesh = new THREE.SkinnedMesh(skinnedHeadGeos[0], srcHeadMesh.material);
+  const headMesh = new THREE.SkinnedMesh(skinnedHeadGeo, srcHeadMesh.material);
   headMesh.name = 'Evan_WeldedCraniumFace_Skinned';
   headMesh.castShadow = true;
   headMesh.receiveShadow = true;
   headMesh.frustumCulled = false;
   headMesh.bind(skeleton, new THREE.Matrix4());
+  headMesh.updateMorphTargets();
 
   const earsMesh = buildWeightedSkinnedMesh({
     name: 'Evan_Ears_Skinned',
@@ -63,7 +66,7 @@ export function createSkinnedHeadShellMeshes(
     materials: srcEarsMesh.material,
     pieces: [
       {
-        geometry: source.geometries[6],
+        geometry: source.earsGeometry,
         bindLocalMatrix: _bindOffsetMat,
         weightFn: (_lp, _wp, out) => {
           out.push([b.head, 1.0]);
@@ -78,7 +81,7 @@ export function createSkinnedHeadShellMeshes(
     materials: srcNeckMesh.material,
     pieces: [
       {
-        geometry: source.geometries[7],
+        geometry: source.neckGeometry,
         bindLocalMatrix: _bindOffsetMat,
         weightFn: (_lp, wp, out) => {
           const y = wp.y;
@@ -98,31 +101,27 @@ export function createSkinnedHeadShellMeshes(
   group.name = 'Evan_HeadShellSkinnedGroup';
   group.add(headMesh, earsMesh, neckMesh);
 
-  let activeIdx = 0;
+  const applyMouthWeights = (weights: HeadShellFacialWeights) => {
+    const influences = headMesh.morphTargetInfluences;
+    if (!influences) return;
+    influences[0] = THREE.MathUtils.clamp(weights.mouthOpen, 0, 1);
+    influences[1] = THREE.MathUtils.clamp(weights.mouthFrown, 0, 1);
+    influences[2] = THREE.MathUtils.clamp(weights.mouthPress, 0, 1);
+  };
+
   return {
     group,
     headMesh,
     earsMesh,
     neckMesh,
     setExpression: (expressionId: EvanExpressionId) => {
-      const nextIdx =
-        expressionId === 'quiet-exhale'
-          ? 1
-          : expressionId === 'focused-squint'
-            ? 2
-            : expressionId === 'tense-hesitation'
-              ? 3
-              : expressionId === 'quiet-dread'
-                ? 4
-                : expressionId === 'frozen-unease'
-                  ? 5
-                  : 0;
-      if (nextIdx === activeIdx) return;
-      activeIdx = nextIdx;
-      headMesh.geometry = skinnedHeadGeos[nextIdx];
+      applyMouthWeights(getExpressionFacialControls(expressionId));
+    },
+    setFacialControls: (weights: HeadShellFacialWeights) => {
+      applyMouthWeights(weights);
     },
     dispose: () => {
-      for (const g of skinnedHeadGeos) g.dispose();
+      skinnedHeadGeo.dispose();
       earsMesh.geometry.dispose();
       neckMesh.geometry.dispose();
     },

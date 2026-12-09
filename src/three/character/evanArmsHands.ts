@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { EvanPoseId } from './evanRigTypes';
+import { EVAN_WALK_STRIDE_SPEED } from './evanLegsBoots';
+import { EvanPoseId } from '../types';
 
 export interface EvanArmsHandsRig {
   group: THREE.Group;
@@ -483,7 +484,7 @@ export function createEvanArmsHands(): EvanArmsHandsRig {
     if (side === 'Right') {
       rightGripAnchor = new THREE.Group();
       rightGripAnchor.name = 'Evan_RightFlashlightGripAnchor';
-      rightGripAnchor.position.set(0.016, -0.055, 0.008);
+      rightGripAnchor.position.set(0.022, -0.052, 0.005);
       wristPivot.add(rightGripAnchor);
     }
 
@@ -546,20 +547,20 @@ export function createEvanArmsHands(): EvanArmsHandsRig {
         rightArm.wristPivot.rotation.set(-0.50, 0.10, 0.98);
         setHandCurl(rightArm, -1, 0.85, 0.58);
       } else if (pose === 'walk') {
-        const stride = t * 4.2;
-        const swingL = Math.sin(stride) * 0.30;
-        const swingR = -Math.sin(stride) * 0.30;
+        const stride = t * EVAN_WALK_STRIDE_SPEED;
+        const swingL = Math.sin(stride) * 0.24;
+        const swingR = -Math.sin(stride) * 0.24;
 
         // Left arm swings opposite to left leg stride
-        leftArm.shoulderPivot.rotation.set(0.05 + swingL, 0.02, 0.11);
-        leftArm.elbowPivot.rotation.set(-0.26 - Math.max(0, -swingL) * 0.32, 0, -0.04);
-        leftArm.wristPivot.rotation.set(0.04, 0, -0.06);
-        setHandCurl(leftArm, 1, 0.28, 0.22);
+        leftArm.shoulderPivot.rotation.set(0.08 + swingL, 0.02, 0.11);
+        leftArm.elbowPivot.rotation.set(-0.22 - Math.max(0, -swingL) * 0.22, 0, -0.04);
+        leftArm.wristPivot.rotation.set(0.05, 0, -0.06);
+        setHandCurl(leftArm, 1, 0.36, 0.26);
 
-        rightArm.shoulderPivot.rotation.set(0.05 + swingR, -0.02, -0.11);
-        rightArm.elbowPivot.rotation.set(-0.26 - Math.max(0, -swingR) * 0.32, 0, 0.04);
-        rightArm.wristPivot.rotation.set(0.04, 0, 0.06);
-        setHandCurl(rightArm, -1, 0.28, 0.22);
+        rightArm.shoulderPivot.rotation.set(0.08 + swingR, -0.02, -0.11);
+        rightArm.elbowPivot.rotation.set(-0.22 - Math.max(0, -swingR) * 0.22, 0, 0.04);
+        rightArm.wristPivot.rotation.set(0.05, 0, 0.06);
+        setHandCurl(rightArm, -1, 0.36, 0.26);
       } else if (pose === 'a-pose') {
         // 45-degree A-Pose (Bind): clean ribcage clearance, neutral wrist, and fanned relaxed fingers
         leftArm.shoulderPivot.rotation.set(0.02, 0, 0.76);
@@ -583,10 +584,21 @@ export function createEvanArmsHands(): EvanArmsHandsRig {
         leftArm.wristPivot.rotation.set(0.06, 0, -0.08);
         setHandCurl(leftArm, 1, 0.46, 0.30);
 
-        rightArm.shoulderPivot.rotation.set(-0.42 + pulse * 0.018, -0.08, -0.16);
-        rightArm.elbowPivot.rotation.set(-1.18 + pulse * 0.02, 0, 0.14);
-        rightArm.wristPivot.rotation.set(-0.18, -0.12, 0.08);
-        setHandCurl(rightArm, -1, 0.78, 0.68);
+        rightArm.shoulderPivot.rotation.set(-0.88 + pulse * 0.016, -0.08, -0.14);
+        rightArm.elbowPivot.rotation.set(-0.32 + pulse * 0.018, -0.12, 0.14);
+        rightArm.wristPivot.rotation.set(0.90, -0.16, 0.06);
+        const gripSpecs = [
+          { f: rightArm.fingers[0], splayX: -0.015, proxCurl: 1.48, distCurl: 1.42 },
+          { f: rightArm.fingers[1], splayX: 0.0, proxCurl: 1.62, distCurl: 1.45 },
+          { f: rightArm.fingers[2], splayX: 0.015, proxCurl: 1.65, distCurl: 1.38 },
+          { f: rightArm.fingers[3], splayX: 0.03, proxCurl: 1.38, distCurl: 1.35 },
+        ];
+        for (const spec of gripSpecs) {
+          spec.f.proximalPivot.rotation.set(spec.splayX, 0, spec.proxCurl);
+          spec.f.distalPivot.rotation.set(0, 0, spec.distCurl);
+        }
+        rightArm.thumbProximal.rotation.set(0.18, 0.25, 1.18);
+        rightArm.thumbDistal.rotation.set(0.08, 0, -0.78);
       }
     },
     setWireframe: (enabled: boolean) => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EvanPoseId } from './evanRigTypes';
+import { EvanPoseId } from '../types';
 
 export interface EvanLegsBootsRig {
   group: THREE.Group;
@@ -364,6 +364,63 @@ interface LegSideHandles {
   anklePivot: THREE.Group;
 }
 
+export const EVAN_WALK_STRIDE_SPEED = 3.5;
+
+export interface EvanWalkLegSample {
+  hipRx: number;
+  kneeRx: number;
+  footRx: number;
+  heelYFromHips: number;
+  toeYFromHips: number;
+}
+
+export interface EvanWalkKinematics {
+  stride: number;
+  left: EvanWalkLegSample;
+  right: EvanWalkLegSample;
+  pelvisYOffset: number;
+}
+
+function solveWalkLeg(phase: number): EvanWalkLegSample {
+  // Negative hipRx swings leg forward (+Z); positive hipRx propels stance leg backward (-Z)
+  const hipRx = -Math.sin(phase) * 0.29;
+  // Swing phase occurs when cos(phase) > 0 (leg traveling backward -> forward)
+  const swingLift = Math.max(0, Math.cos(phase + 0.25));
+  const stanceLoad = Math.max(0, Math.sin(phase - 0.9)) * Math.max(0, -Math.cos(phase)) * 0.11;
+  const kneeRx = 0.06 + swingLift * 0.42 + stanceLoad;
+
+  // World-space boot pitch: negative = dorsiflexion (heel strike), positive = plantarflexion (toe push-off)
+  const heelStrike = Math.pow(Math.max(0, Math.sin(phase - 0.15)), 3) * -0.22;
+  const pushOff = Math.pow(Math.max(0, -Math.sin(phase - 0.20)), 2) * 0.34;
+  const swingClear = Math.max(0, Math.cos(phase)) * -0.10;
+  const targetWorldFootRx = heelStrike + pushOff + swingClear;
+  const footRx = targetWorldFootRx - (hipRx + kneeRx);
+
+  const ankleY = -0.380 * Math.cos(hipRx) - 0.355 * Math.cos(hipRx + kneeRx);
+  const heelYFromHips =
+    ankleY - 0.085 * Math.cos(targetWorldFootRx) - -0.066 * Math.sin(targetWorldFootRx);
+  const toeYFromHips =
+    ankleY - 0.085 * Math.cos(targetWorldFootRx) - 0.160 * Math.sin(targetWorldFootRx);
+
+  return { hipRx, kneeRx, footRx, heelYFromHips, toeYFromHips };
+}
+
+export function computeEvanWalkKinematics(elapsedSec: number, animated: boolean): EvanWalkKinematics {
+  const t = animated ? elapsedSec : 0;
+  const stride = t * EVAN_WALK_STRIDE_SPEED;
+  const left = solveWalkLeg(stride);
+  const right = solveWalkLeg(stride + Math.PI);
+  const lowestFromHips = Math.min(
+    left.heelYFromHips,
+    left.toeYFromHips,
+    right.heelYFromHips,
+    right.toeYFromHips,
+  );
+  // Lock lowest stance contact strictly to y = 0 (hips rest at 0.820m in A-Pose)
+  const pelvisYOffset = -0.820 - lowestFromHips;
+  return { stride, left, right, pelvisYOffset };
+}
+
 export function createEvanLegsBoots(): EvanLegsBootsRig {
   const group = new THREE.Group();
   group.name = 'Evan_LegsBoots';
@@ -517,24 +574,17 @@ export function createEvanLegsBoots(): EvanLegsBootsRig {
       }
 
       if (pose === 'walk') {
-        // Synchronized with Arms & Hands stride (left leg forward when left arm swings back)
-        const stride = t * 4.2;
-        const swingL = -Math.sin(stride) * 0.34;
-        const swingR = Math.sin(stride) * 0.34;
-        const liftL = Math.max(0, -Math.cos(stride)) * 0.36;
-        const liftR = Math.max(0, Math.cos(stride)) * 0.36;
+        const walk = computeEvanWalkKinematics(elapsedSec, animated);
 
-        leftLeg.hipPivot.rotation.set(swingL, 0.02, 0.02);
-        leftLeg.kneePivot.rotation.set(0.08 + liftL, 0, 0);
-        leftLeg.anklePivot.rotation.set(-swingL * 0.45 - liftL * 0.35, 0, -0.02);
+        leftLeg.hipPivot.rotation.set(walk.left.hipRx, 0.02, 0.02);
+        leftLeg.kneePivot.rotation.set(walk.left.kneeRx, 0, 0);
+        leftLeg.anklePivot.rotation.set(walk.left.footRx, 0, -0.02);
 
-        rightLeg.hipPivot.rotation.set(swingR, -0.02, -0.02);
-        rightLeg.kneePivot.rotation.set(0.08 + liftR, 0, 0);
-        rightLeg.anklePivot.rotation.set(-swingR * 0.45 - liftR * 0.35, 0, 0.02);
+        rightLeg.hipPivot.rotation.set(walk.right.hipRx, -0.02, -0.02);
+        rightLeg.kneePivot.rotation.set(walk.right.kneeRx, 0, 0);
+        rightLeg.anklePivot.rotation.set(walk.right.footRx, 0, 0.02);
 
-        // Compensate pelvis Y slightly so stance foot stays grounded near y = 0
-        const maxSwing = Math.max(Math.abs(swingL), Math.abs(swingR));
-        return -(1 - Math.cos(maxSwing)) * 0.38;
+        return walk.pelvisYOffset;
       }
 
       if (pose === 'flashlight-draw') {

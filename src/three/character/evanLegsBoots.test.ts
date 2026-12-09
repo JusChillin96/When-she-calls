@@ -64,7 +64,10 @@ test('Legs & Boots: a-pose symmetry and walk stride synchronization without knee
     assert.ok(Math.abs(la.x + ra.x) < 0.002, 'A-Pose ankles must be symmetric across X=0');
     assert.ok(la.x >= 0.11, `A-Pose legs should maintain hip-width clearance (la.x=${la.x})`);
 
-    for (const t of [0.2, 0.5, 0.9, 1.3]) {
+    // Verify full forward walk cycle across swing, heel strike, mid-stance, and push-off phases
+    const strideSpeed = 3.5;
+    for (let step = 0; step < 12; step++) {
+      const t = 0.05 + (step * (Math.PI * 2)) / (12 * strideSpeed);
       rig.applyPose('walk', t, true);
       rig.root.updateMatrixWorld(true);
       rig.skeleton.update();
@@ -74,17 +77,45 @@ test('Legs & Boots: a-pose symmetry and walk stride synchronization without knee
 
       const lHip = rig.skeletonRig.bones.leftUpperLeg;
       const lShoulder = rig.skeletonRig.bones.leftUpperArm;
-      const stride = t * 4.2;
+      const stride = t * strideSpeed;
       if (Math.abs(Math.sin(stride)) > 0.25) {
         assert.ok(
-          lHip.rotation.x * (lShoulder.rotation.x - 0.05) < 0,
+          lHip.rotation.x * (lShoulder.rotation.x - 0.08) < 0,
           'Left leg stride should oppose left arm swing',
         );
       }
 
+      // When cos(stride) > 0.5, left leg is in forward swing phase -> knee must bend to lift boot
+      if (Math.cos(stride) > 0.5) {
+        assert.ok(
+          lKnee.rotation.x > 0.25,
+          `Left knee (${lKnee.rotation.x.toFixed(3)}) must lift during forward swing (stride=${stride.toFixed(2)})`,
+        );
+      }
+      // When cos(stride) < -0.5, left leg is in mid-stance propulsion -> knee stays near extended
+      if (Math.cos(stride) < -0.5) {
+        assert.ok(
+          lKnee.rotation.x < 0.22,
+          `Left knee (${lKnee.rotation.x.toFixed(3)}) must stay grounded in stance (stride=${stride.toFixed(2)})`,
+        );
+      }
+
       const { minY } = getSkinnedWorldYBounds(legsMesh);
-      assert.ok(minY >= -0.025 && minY <= 0.025, `Walk skinned stance sole (${minY}) should track floor`);
+      assert.ok(
+        minY >= -0.020 && minY <= 0.020,
+        `Walk skinned stance sole (${minY.toFixed(4)}) should track floor y=0`,
+      );
     }
+
+    // Verify forward ankle heel-strike at peak forward swing (stride = pi/2) vs push-off (stride = 3pi/2)
+    rig.applyPose('walk', Math.PI / (2 * strideSpeed), true);
+    rig.root.updateMatrixWorld(true);
+    const lToeStrike = new THREE.Vector3();
+    const lAnkleStrike = new THREE.Vector3();
+    rig.skeletonRig.bones.leftToe.getWorldPosition(lToeStrike);
+    rig.skeletonRig.bones.leftFoot.getWorldPosition(lAnkleStrike);
+    assert.ok(lToeStrike.z > 0.15, `Left foot must reach forward (+Z) at heel strike, got z=${lToeStrike.z.toFixed(3)}`);
+    assert.ok(lToeStrike.y > lAnkleStrike.y - 0.065, 'Lead toe pitches upward at heel strike');
   } finally {
     rig.dispose();
   }

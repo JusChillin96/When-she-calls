@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import { EvanExpressionId } from './evanRigTypes';
+import {
+  EvanExpressionId,
+  EvanFacialControls,
+  getExpressionFacialControls,
+} from '../types';
 
 export interface EvanEyesBrowsRig {
   group: THREE.Group;
   materials: THREE.MeshStandardMaterial[];
   geometries: THREE.BufferGeometry[];
   setExpression: (expressionId: EvanExpressionId) => void;
+  setFacialControls: (controls: EvanFacialControls) => void;
   setGazeOverride: (gazeX: number | null) => void;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
@@ -924,75 +929,101 @@ export function createEvanEyesBrows(): EvanEyesBrowsRig {
   const rightConformedIrisGeo = createEmptyEyeDiskGeometry();
   const rightConformedPupilGeo = createEmptyEyeDiskGeometry();
 
-  // Pre-built expression lid & brow geometry sets
-  const expressionGeos = {
-    weary: {
-      leftUpper: createUpperEyelidGeometry(1, WEARY_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, WEARY_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, WEARY_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, WEARY_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getWearyBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getWearyBrowStations(-1)),
-    },
-    guarded: {
-      leftUpper: createUpperEyelidGeometry(1, GUARDED_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, GUARDED_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, GUARDED_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, GUARDED_LOWER_STATIONS),
-      leftBrowLookRight: createBrowGeometry(1, getGuardedBrowStations(1, 1)),
-      rightBrowLookRight: createBrowGeometry(-1, getGuardedBrowStations(-1, 1)),
-      leftBrowLookLeft: createBrowGeometry(1, getGuardedBrowStations(1, -1)),
-      rightBrowLookLeft: createBrowGeometry(-1, getGuardedBrowStations(-1, -1)),
-    },
-    dismissive: {
-      leftUpper: createUpperEyelidGeometry(1, DISMISSIVE_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, DISMISSIVE_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, DISMISSIVE_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, DISMISSIVE_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getDismissiveBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getDismissiveBrowStations(-1)),
-    },
-    exhale: {
-      leftUpper: createUpperEyelidGeometry(1, EXHALE_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, EXHALE_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, EXHALE_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, EXHALE_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getExhaleBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getExhaleBrowStations(-1)),
-    },
-    squint: {
-      leftUpper: createUpperEyelidGeometry(1, SQUINT_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, SQUINT_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, SQUINT_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, SQUINT_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getSquintBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getSquintBrowStations(-1)),
-    },
-    hesitation: {
-      leftUpper: createUpperEyelidGeometry(1, HESITATION_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, HESITATION_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, HESITATION_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, HESITATION_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getHesitationBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getHesitationBrowStations(-1)),
-    },
-    dread: {
-      leftUpper: createUpperEyelidGeometry(1, DREAD_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, DREAD_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, DREAD_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, DREAD_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getDreadBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getDreadBrowStations(-1)),
-    },
-    unease: {
-      leftUpper: createUpperEyelidGeometry(1, UNEASE_UPPER_STATIONS),
-      rightUpper: createUpperEyelidGeometry(-1, UNEASE_UPPER_STATIONS),
-      leftLower: createLowerEyelidGeometry(1, UNEASE_LOWER_STATIONS),
-      rightLower: createLowerEyelidGeometry(-1, UNEASE_LOWER_STATIONS),
-      leftBrow: createBrowGeometry(1, getUneaseBrowStations(1)),
-      rightBrow: createBrowGeometry(-1, getUneaseBrowStations(-1)),
-    },
+  const buildRelativeDeltaAttr = (
+    baseGeo: THREE.BufferGeometry,
+    targetGeo: THREE.BufferGeometry,
+    name: string,
+  ): THREE.Float32BufferAttribute => {
+    const basePos = baseGeo.getAttribute('position') as THREE.BufferAttribute;
+    const targetPos = targetGeo.getAttribute('position') as THREE.BufferAttribute;
+    if (basePos.count !== targetPos.count) {
+      throw new Error(
+        `Evan facial morph "${name}" vertex count mismatch (${targetPos.count} vs ${basePos.count})`,
+      );
+    }
+    const delta = new Float32Array(basePos.count * 3);
+    for (let i = 0; i < delta.length; i++) {
+      delta[i] = targetPos.array[i] - basePos.array[i];
+    }
+    const attr = new THREE.Float32BufferAttribute(delta, 3);
+    attr.name = name;
+    targetGeo.dispose();
+    return attr;
   };
+
+  const attachLidMorphTargets = (
+    baseGeo: THREE.BufferGeometry,
+    wideGeo: THREE.BufferGeometry,
+    squintGeo: THREE.BufferGeometry,
+    droopGeo: THREE.BufferGeometry,
+  ): THREE.BufferGeometry => {
+    baseGeo.morphTargetsRelative = true;
+    baseGeo.morphAttributes.position = [
+      buildRelativeDeltaAttr(baseGeo, wideGeo, 'eyeWide'),
+      buildRelativeDeltaAttr(baseGeo, squintGeo, 'eyeSquint'),
+      buildRelativeDeltaAttr(baseGeo, droopGeo, 'lidDroop'),
+    ];
+    return baseGeo;
+  };
+
+  const attachBrowMorphTargets = (
+    baseGeo: THREE.BufferGeometry,
+    innerUpGeo: THREE.BufferGeometry,
+    furrowGeo: THREE.BufferGeometry,
+    lowerGeo: THREE.BufferGeometry,
+    guardArchGeo: THREE.BufferGeometry,
+  ): THREE.BufferGeometry => {
+    baseGeo.morphTargetsRelative = true;
+    baseGeo.morphAttributes.position = [
+      buildRelativeDeltaAttr(baseGeo, innerUpGeo, 'browInnerUp'),
+      buildRelativeDeltaAttr(baseGeo, furrowGeo, 'browFurrow'),
+      buildRelativeDeltaAttr(baseGeo, lowerGeo, 'browLower'),
+      buildRelativeDeltaAttr(baseGeo, guardArchGeo, 'browGuardArch'),
+    ];
+    return baseGeo;
+  };
+
+  // Morph-ready eyelid and brow base geometries (Weary Neutral rest state + continuous relative morph deltas)
+  const leftUpperLidGeo = attachLidMorphTargets(
+    createUpperEyelidGeometry(1, WEARY_UPPER_STATIONS),
+    createUpperEyelidGeometry(1, UNEASE_UPPER_STATIONS),
+    createUpperEyelidGeometry(1, SQUINT_UPPER_STATIONS),
+    createUpperEyelidGeometry(1, DISMISSIVE_UPPER_STATIONS),
+  );
+  const rightUpperLidGeo = attachLidMorphTargets(
+    createUpperEyelidGeometry(-1, WEARY_UPPER_STATIONS),
+    createUpperEyelidGeometry(-1, UNEASE_UPPER_STATIONS),
+    createUpperEyelidGeometry(-1, SQUINT_UPPER_STATIONS),
+    createUpperEyelidGeometry(-1, DISMISSIVE_UPPER_STATIONS),
+  );
+
+  const leftLowerLidGeo = attachLidMorphTargets(
+    createLowerEyelidGeometry(1, WEARY_LOWER_STATIONS),
+    createLowerEyelidGeometry(1, UNEASE_LOWER_STATIONS),
+    createLowerEyelidGeometry(1, SQUINT_LOWER_STATIONS),
+    createLowerEyelidGeometry(1, DISMISSIVE_LOWER_STATIONS),
+  );
+  const rightLowerLidGeo = attachLidMorphTargets(
+    createLowerEyelidGeometry(-1, WEARY_LOWER_STATIONS),
+    createLowerEyelidGeometry(-1, UNEASE_LOWER_STATIONS),
+    createLowerEyelidGeometry(-1, SQUINT_LOWER_STATIONS),
+    createLowerEyelidGeometry(-1, DISMISSIVE_LOWER_STATIONS),
+  );
+
+  const leftBrowGeo = attachBrowMorphTargets(
+    createBrowGeometry(1, getWearyBrowStations(1)),
+    createBrowGeometry(1, getUneaseBrowStations(1)),
+    createBrowGeometry(1, getSquintBrowStations(1)),
+    createBrowGeometry(1, getDismissiveBrowStations(1)),
+    createBrowGeometry(1, getGuardedBrowStations(1, 1)),
+  );
+  const rightBrowGeo = attachBrowMorphTargets(
+    createBrowGeometry(-1, getWearyBrowStations(-1)),
+    createBrowGeometry(-1, getUneaseBrowStations(-1)),
+    createBrowGeometry(-1, getSquintBrowStations(-1)),
+    createBrowGeometry(-1, getDismissiveBrowStations(-1)),
+    createBrowGeometry(-1, getGuardedBrowStations(-1, -1)),
+  );
 
   interface EyeUnitHandles {
     gazePivot: THREE.Group;
@@ -1029,16 +1060,18 @@ export function createEvanEyesBrows(): EvanEyesBrowsRig {
     gazePivot.add(scleraMesh, irisMesh, pupilMesh);
 
     const upperLidMesh = new THREE.Mesh(
-      side === 'Left' ? expressionGeos.weary.leftUpper : expressionGeos.weary.rightUpper,
+      side === 'Left' ? leftUpperLidGeo : rightUpperLidGeo,
       [tarsalLidMat, lashMat, creaseFoldMat],
     );
     upperLidMesh.name = `Evan_${side}UpperLid`;
+    upperLidMesh.updateMorphTargets();
 
     const lowerLidMesh = new THREE.Mesh(
-      side === 'Left' ? expressionGeos.weary.leftLower : expressionGeos.weary.rightLower,
+      side === 'Left' ? leftLowerLidGeo : rightLowerLidGeo,
       tarsalLidMat,
     );
     lowerLidMesh.name = `Evan_${side}LowerLid`;
+    lowerLidMesh.updateMorphTargets();
 
     for (const m of [scleraMesh, irisMesh, pupilMesh, upperLidMesh, lowerLidMesh]) {
       m.castShadow = true;
@@ -1055,151 +1088,96 @@ export function createEvanEyesBrows(): EvanEyesBrowsRig {
   const leftBuilt = buildEyeUnit('Left', 1);
   const rightBuilt = buildEyeUnit('Right', -1);
 
-  const leftBrowMesh = new THREE.Mesh(expressionGeos.weary.leftBrow, browMat);
+  const leftBrowMesh = new THREE.Mesh(leftBrowGeo, browMat);
   leftBrowMesh.name = 'Evan_LeftBrow';
   leftBrowMesh.castShadow = true;
   leftBrowMesh.receiveShadow = true;
+  leftBrowMesh.updateMorphTargets();
 
-  const rightBrowMesh = new THREE.Mesh(expressionGeos.weary.rightBrow, browMat);
+  const rightBrowMesh = new THREE.Mesh(rightBrowGeo, browMat);
   rightBrowMesh.name = 'Evan_RightBrow';
   rightBrowMesh.castShadow = true;
   rightBrowMesh.receiveShadow = true;
+  rightBrowMesh.updateMorphTargets();
 
   group.add(leftBuilt.unit, rightBuilt.unit, leftBrowMesh, rightBrowMesh);
 
-  let activeExpr: EvanExpressionId = 'weary-neutral';
+  let activeControls: EvanFacialControls = getExpressionFacialControls('weary-neutral');
   let activeGazeOverride: number | null = null;
   let lastAppliedStateKey = '';
 
   const syncVisuals = () => {
-    const resolvedExpr: EvanExpressionId =
-      activeExpr === 'guarded-side-eye'
-        ? 'guarded-side-eye'
-        : activeExpr === 'dismissive-fatigue'
-          ? 'dismissive-fatigue'
-          : activeExpr === 'quiet-exhale'
-            ? 'quiet-exhale'
-            : activeExpr === 'focused-squint'
-              ? 'focused-squint'
-              : activeExpr === 'tense-hesitation'
-                ? 'tense-hesitation'
-                : activeExpr === 'quiet-dread'
-                  ? 'quiet-dread'
-                  : activeExpr === 'frozen-unease'
-                    ? 'frozen-unease'
-                    : 'weary-neutral';
+    const c = activeControls;
+    const gazeXNorm = THREE.MathUtils.clamp(
+      activeGazeOverride === null ? c.gazeX : activeGazeOverride,
+      -1,
+      1,
+    );
+    const gazeYNorm = THREE.MathUtils.clamp(c.gazeY, -1, 1);
+    const eyeWide = THREE.MathUtils.clamp(c.eyeWide, 0, 1);
+    const eyeSquint = THREE.MathUtils.clamp(c.eyeSquint, 0, 1);
+    const lidDroop = THREE.MathUtils.clamp(c.lidDroop, 0, 1);
+    const browInnerUp = THREE.MathUtils.clamp(c.browInnerUp, 0, 1);
+    const browFurrow = THREE.MathUtils.clamp(c.browFurrow, 0, 1);
+    const browLower = THREE.MathUtils.clamp(c.browLower, 0, 1);
+    // Keep guarded brow asymmetry synced smoothly if gazeX is overridden manually
+    const browAsym =
+      activeGazeOverride !== null && Math.abs(c.browAsymmetry) > 0.25
+        ? Math.abs(c.browAsymmetry) * (gazeXNorm < -0.05 ? -1 : 1)
+        : THREE.MathUtils.clamp(c.browAsymmetry, -1, 1);
 
-    // Default horizontal & vertical gaze per expression
-    const defaultGazeX =
-      resolvedExpr === 'guarded-side-eye'
-        ? 1.0
-        : resolvedExpr === 'tense-hesitation'
-          ? -0.62
-          : resolvedExpr === 'quiet-dread'
-            ? -0.35
-            : resolvedExpr === 'frozen-unease'
-              ? -0.45
-              : 0.0;
-    const defaultGazeY =
-      resolvedExpr === 'guarded-side-eye'
-        ? -0.02
-        : resolvedExpr === 'dismissive-fatigue'
-          ? -0.18
-          : resolvedExpr === 'quiet-exhale'
-            ? -0.12
-            : resolvedExpr === 'focused-squint'
-              ? -0.09
-              : resolvedExpr === 'tense-hesitation'
-                ? -0.05
-                : resolvedExpr === 'quiet-dread'
-                  ? -0.14
-                  : resolvedExpr === 'frozen-unease'
-                    ? -0.08
-                    : 0.0;
-
-    const gazeXNorm =
-      activeGazeOverride === null
-        ? defaultGazeX
-        : THREE.MathUtils.clamp(activeGazeOverride, -1, 1);
-
-    const stateKey = `${resolvedExpr}:${gazeXNorm.toFixed(3)}:${activeGazeOverride === null ? 'auto' : 'manual'}`;
+    const stateKey = [
+      eyeWide.toFixed(3),
+      eyeSquint.toFixed(3),
+      lidDroop.toFixed(3),
+      browInnerUp.toFixed(3),
+      browFurrow.toFixed(3),
+      browLower.toFixed(3),
+      browAsym.toFixed(3),
+      gazeXNorm.toFixed(3),
+      gazeYNorm.toFixed(3),
+    ].join(':');
     if (stateKey === lastAppliedStateKey) return;
     lastAppliedStateKey = stateKey;
 
-    // 1. Update lids and brows
-    if (resolvedExpr === 'guarded-side-eye') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.guarded.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.guarded.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.guarded.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.guarded.rightLower;
-
-      const lookingLeft = gazeXNorm < -0.05;
-      leftBrowMesh.geometry = lookingLeft
-        ? expressionGeos.guarded.leftBrowLookLeft
-        : expressionGeos.guarded.leftBrowLookRight;
-      rightBrowMesh.geometry = lookingLeft
-        ? expressionGeos.guarded.rightBrowLookLeft
-        : expressionGeos.guarded.rightBrowLookRight;
-    } else if (resolvedExpr === 'dismissive-fatigue') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.dismissive.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.dismissive.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.dismissive.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.dismissive.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.dismissive.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.dismissive.rightBrow;
-    } else if (resolvedExpr === 'quiet-exhale') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.exhale.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.exhale.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.exhale.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.exhale.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.exhale.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.exhale.rightBrow;
-    } else if (resolvedExpr === 'focused-squint') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.squint.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.squint.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.squint.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.squint.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.squint.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.squint.rightBrow;
-    } else if (resolvedExpr === 'tense-hesitation') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.hesitation.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.hesitation.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.hesitation.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.hesitation.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.hesitation.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.hesitation.rightBrow;
-    } else if (resolvedExpr === 'quiet-dread') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.dread.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.dread.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.dread.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.dread.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.dread.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.dread.rightBrow;
-    } else if (resolvedExpr === 'frozen-unease') {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.unease.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.unease.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.unease.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.unease.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.unease.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.unease.rightBrow;
-    } else {
-      leftBuilt.handles.upperLidMesh.geometry = expressionGeos.weary.leftUpper;
-      leftBuilt.handles.lowerLidMesh.geometry = expressionGeos.weary.leftLower;
-      rightBuilt.handles.upperLidMesh.geometry = expressionGeos.weary.rightUpper;
-      rightBuilt.handles.lowerLidMesh.geometry = expressionGeos.weary.rightLower;
-
-      leftBrowMesh.geometry = expressionGeos.weary.leftBrow;
-      rightBrowMesh.geometry = expressionGeos.weary.rightBrow;
+    // 1. Update continuous eyelid morphTargetInfluences
+    for (const lidMesh of [
+      leftBuilt.handles.upperLidMesh,
+      rightBuilt.handles.upperLidMesh,
+      leftBuilt.handles.lowerLidMesh,
+      rightBuilt.handles.lowerLidMesh,
+    ]) {
+      const inf = lidMesh.morphTargetInfluences;
+      if (inf) {
+        inf[0] = eyeWide;
+        inf[1] = eyeSquint;
+        inf[2] = lidDroop;
+      }
     }
 
-    // 2. Update iris & pupil gaze (supports both Left -X and Right +X on any expression)
-    if (resolvedExpr === 'weary-neutral' && Math.abs(gazeXNorm) < 0.001 && activeGazeOverride === null) {
+    // 2. Update continuous brow morphTargetInfluences (supporting asymmetric guard skew)
+    const leftLead = Math.max(0, browAsym);
+    const rightLead = Math.max(0, -browAsym);
+
+    const leftInf = leftBrowMesh.morphTargetInfluences;
+    if (leftInf) {
+      leftInf[0] = browInnerUp;
+      leftInf[1] = THREE.MathUtils.clamp(browFurrow + rightLead * 0.22, 0, 1);
+      leftInf[2] = THREE.MathUtils.clamp(browLower + rightLead * 0.28, 0, 1);
+      leftInf[3] = leftLead;
+    }
+
+    const rightInf = rightBrowMesh.morphTargetInfluences;
+    if (rightInf) {
+      rightInf[0] = browInnerUp;
+      rightInf[1] = THREE.MathUtils.clamp(browFurrow + leftLead * 0.22, 0, 1);
+      rightInf[2] = THREE.MathUtils.clamp(browLower + leftLead * 0.28, 0, 1);
+      rightInf[3] = rightLead;
+    }
+
+    // 3. Update iris & pupil gaze (continuous bidirectional X/Y conformed onto sclera ellipsoid)
+    const vCenter = THREE.MathUtils.clamp(gazeYNorm * 0.24, -0.26, 0.22);
+    if (Math.abs(gazeXNorm) < 0.001 && Math.abs(vCenter) < 0.001) {
       leftBuilt.handles.gazePivot.rotation.set(0.025, 0, 0);
       rightBuilt.handles.gazePivot.rotation.set(0.025, 0, 0);
 
@@ -1213,26 +1191,24 @@ export function createEvanEyesBrows(): EvanEyesBrowsRig {
       rightBuilt.handles.irisMesh.geometry = wearyIrisGeo;
       rightBuilt.handles.pupilMesh.geometry = wearyPupilGeo;
     } else {
-      // Because unit.rotation.y = sign * 0.09 toes the eyes slightly outward,
-      // adding subtle convergence/divergence compensation keeps both irises aligned cleanly
       const uCenter = gazeXNorm * 0.40;
       const toeOffset = Math.abs(gazeXNorm) > 0.05 ? 0.01 : 0;
       const uLeft = THREE.MathUtils.clamp(uCenter + toeOffset, -0.43, 0.43);
       const uRight = THREE.MathUtils.clamp(uCenter - toeOffset, -0.43, 0.43);
 
-      updateConformedEyeDiskGeometry(leftConformedIrisGeo, uLeft, defaultGazeY, 0.0051, 0.00024);
+      updateConformedEyeDiskGeometry(leftConformedIrisGeo, uLeft, vCenter, 0.0051, 0.00024);
       updateConformedEyeDiskGeometry(
         leftConformedPupilGeo,
         uLeft + gazeXNorm * 0.01,
-        defaultGazeY,
+        vCenter,
         0.0025,
         0.00044,
       );
-      updateConformedEyeDiskGeometry(rightConformedIrisGeo, uRight, defaultGazeY, 0.0051, 0.00024);
+      updateConformedEyeDiskGeometry(rightConformedIrisGeo, uRight, vCenter, 0.0051, 0.00024);
       updateConformedEyeDiskGeometry(
         rightConformedPupilGeo,
         uRight + gazeXNorm * 0.01,
-        defaultGazeY,
+        vCenter,
         0.0025,
         0.00044,
       );
@@ -1271,56 +1247,12 @@ export function createEvanEyesBrows(): EvanEyesBrowsRig {
     leftConformedPupilGeo,
     rightConformedIrisGeo,
     rightConformedPupilGeo,
-    expressionGeos.weary.leftUpper,
-    expressionGeos.weary.rightUpper,
-    expressionGeos.weary.leftLower,
-    expressionGeos.weary.rightLower,
-    expressionGeos.weary.leftBrow,
-    expressionGeos.weary.rightBrow,
-    expressionGeos.guarded.leftUpper,
-    expressionGeos.guarded.rightUpper,
-    expressionGeos.guarded.leftLower,
-    expressionGeos.guarded.rightLower,
-    expressionGeos.guarded.leftBrowLookRight,
-    expressionGeos.guarded.rightBrowLookRight,
-    expressionGeos.guarded.leftBrowLookLeft,
-    expressionGeos.guarded.rightBrowLookLeft,
-    expressionGeos.dismissive.leftUpper,
-    expressionGeos.dismissive.rightUpper,
-    expressionGeos.dismissive.leftLower,
-    expressionGeos.dismissive.rightLower,
-    expressionGeos.dismissive.leftBrow,
-    expressionGeos.dismissive.rightBrow,
-    expressionGeos.exhale.leftUpper,
-    expressionGeos.exhale.rightUpper,
-    expressionGeos.exhale.leftLower,
-    expressionGeos.exhale.rightLower,
-    expressionGeos.exhale.leftBrow,
-    expressionGeos.exhale.rightBrow,
-    expressionGeos.squint.leftUpper,
-    expressionGeos.squint.rightUpper,
-    expressionGeos.squint.leftLower,
-    expressionGeos.squint.rightLower,
-    expressionGeos.squint.leftBrow,
-    expressionGeos.squint.rightBrow,
-    expressionGeos.hesitation.leftUpper,
-    expressionGeos.hesitation.rightUpper,
-    expressionGeos.hesitation.leftLower,
-    expressionGeos.hesitation.rightLower,
-    expressionGeos.hesitation.leftBrow,
-    expressionGeos.hesitation.rightBrow,
-    expressionGeos.dread.leftUpper,
-    expressionGeos.dread.rightUpper,
-    expressionGeos.dread.leftLower,
-    expressionGeos.dread.rightLower,
-    expressionGeos.dread.leftBrow,
-    expressionGeos.dread.rightBrow,
-    expressionGeos.unease.leftUpper,
-    expressionGeos.unease.rightUpper,
-    expressionGeos.unease.leftLower,
-    expressionGeos.unease.rightLower,
-    expressionGeos.unease.leftBrow,
-    expressionGeos.unease.rightBrow,
+    leftUpperLidGeo,
+    rightUpperLidGeo,
+    leftLowerLidGeo,
+    rightLowerLidGeo,
+    leftBrowGeo,
+    rightBrowGeo,
   ];
 
   return {
@@ -1328,7 +1260,11 @@ export function createEvanEyesBrows(): EvanEyesBrowsRig {
     materials: allMaterials,
     geometries: allGeometries,
     setExpression: (expressionId: EvanExpressionId) => {
-      activeExpr = expressionId;
+      activeControls = getExpressionFacialControls(expressionId);
+      syncVisuals();
+    },
+    setFacialControls: (controls: EvanFacialControls) => {
+      activeControls = { ...controls };
       syncVisuals();
     },
     setGazeOverride: (gazeX: number | null) => {

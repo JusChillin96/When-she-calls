@@ -7,8 +7,14 @@ import {
 import { createEvanEyesBrows, EvanEyesBrowsRig } from './evanEyesBrows';
 import { createEvanHeadShell, EvanHeadShellRig } from './evanHeadShell';
 import { createEvanHood, EvanHoodRig } from './evanHood';
-import { createEvanLegsBoots, EvanLegsBootsRig } from './evanLegsBoots';
-import { EvanExpressionId, EvanPartId, EvanPoseId } from './evanRigTypes';
+import { createEvanLegsBoots, EvanLegsBootsRig, EVAN_WALK_STRIDE_SPEED } from './evanLegsBoots';
+import {
+  EvanExpressionId,
+  EvanFacialControls,
+  EvanPartId,
+  EvanPoseId,
+  getExpressionFacialControls,
+} from '../types';
 import { createEvanSkeleton, EvanSkeletonRig } from './evanSkeleton';
 import {
   createSkinnedArmsHandsMeshes,
@@ -46,6 +52,7 @@ export interface EvanCharacterRig {
   backpackSlot: THREE.Group;
   setActivePart: (partId: EvanPartId) => void;
   setExpression: (expressionId: EvanExpressionId) => void;
+  setFacialControls: (controls: EvanFacialControls) => void;
   setGazeOverride: (gazeX: number | null) => void;
   setWireframe: (enabled: boolean) => void;
   applyPose: (pose: EvanPoseId, elapsedSec: number, animated: boolean) => void;
@@ -147,6 +154,7 @@ export function createEvanCharacterRig(): EvanCharacterRig {
   let currentPart: EvanPartId = 'assembled';
   let currentPose: EvanPoseId = 'pockets';
   let currentExpression: EvanExpressionId = 'weary-neutral';
+  let currentFacialControls: EvanFacialControls = getExpressionFacialControls('weary-neutral');
   let currentGazeOverride: number | null = null;
   let lastElapsedSec = 0;
   let lastAnimated = false;
@@ -162,8 +170,8 @@ export function createEvanCharacterRig(): EvanCharacterRig {
       targetParent.add(backpackFlashlight.flashlightGroup);
     }
     if (heldInHand) {
-      backpackFlashlight.flashlightGroup.position.set(0.002, -0.018, 0.004);
-      backpackFlashlight.flashlightGroup.rotation.set(Math.PI / 2 - 0.08, 0.04, 0);
+      backpackFlashlight.flashlightGroup.position.set(0.002, 0, 0.003);
+      backpackFlashlight.flashlightGroup.rotation.set(0.48, 0.04, 0);
     } else {
       backpackFlashlight.flashlightGroup.position.set(0, -0.015, 0);
       backpackFlashlight.flashlightGroup.rotation.set(-Math.PI / 2 - 0.12, 0, 0.04);
@@ -179,6 +187,7 @@ export function createEvanCharacterRig(): EvanCharacterRig {
       animated: lastAnimated,
       pelvisY: pelvisPivot.position.y,
       expression: currentExpression,
+      facialControls: currentFacialControls,
       gazeOverride: currentGazeOverride,
     });
   };
@@ -222,7 +231,7 @@ export function createEvanCharacterRig(): EvanCharacterRig {
             : 0.0;
       }
 
-      headShellSlot.visible = showAll || partId === 'head-shell';
+      headShellSlot.visible = showAll || partId === 'head-shell' || partId === 'eyes-brows';
       eyesBrowsSlot.visible = showAll || partId === 'eyes-brows';
       hoodSlot.visible = showAll || partId === 'hood';
       torsoSlot.visible = showAll || partId === 'torso-hoodie';
@@ -234,9 +243,17 @@ export function createEvanCharacterRig(): EvanCharacterRig {
     },
     setExpression: (expressionId: EvanExpressionId) => {
       currentExpression = expressionId;
-      headShell.setExpression(expressionId);
-      skinnedHeadShell.setExpression(expressionId);
-      eyesBrows.setExpression(expressionId);
+      currentFacialControls = getExpressionFacialControls(expressionId);
+      headShell.setFacialControls(currentFacialControls);
+      skinnedHeadShell.setFacialControls(currentFacialControls);
+      eyesBrows.setFacialControls(currentFacialControls);
+      syncSkeletonNow();
+    },
+    setFacialControls: (controls: EvanFacialControls) => {
+      currentFacialControls = { ...controls };
+      headShell.setFacialControls(currentFacialControls);
+      skinnedHeadShell.setFacialControls(currentFacialControls);
+      eyesBrows.setFacialControls(currentFacialControls);
       syncSkeletonNow();
     },
     setGazeOverride: (gazeX: number | null) => {
@@ -267,15 +284,15 @@ export function createEvanCharacterRig(): EvanCharacterRig {
         neckPivot.position.set(0, breath * 0.002, 0);
         neckPivot.rotation.set(0.05 + breath * 0.015, Math.sin(t * 0.55) * 0.03, 0);
       } else if (pose === 'walk') {
-        const stride = t * 4.2;
-        const bob = Math.abs(Math.sin(stride)) * 0.008;
-        torsoPivot.position.set(0, bob * 0.65, 0);
-        torsoPivot.rotation.set(0.05, Math.sin(stride) * -0.035, Math.sin(stride) * 0.014);
-        neckPivot.position.set(0, bob * 0.35, 0);
+        const stride = t * EVAN_WALK_STRIDE_SPEED;
+        const settle = Math.cos(stride * 2) * 0.003;
+        torsoPivot.position.set(0, settle, 0);
+        torsoPivot.rotation.set(0.085, Math.sin(stride) * 0.045, -Math.sin(stride) * 0.018);
+        neckPivot.position.set(0, settle * 0.5, 0);
         neckPivot.rotation.set(
-          0.06 + Math.sin(stride * 2) * 0.018,
-          Math.cos(stride) * 0.035,
-          Math.sin(stride) * 0.015,
+          0.085 + Math.cos(stride * 2) * 0.016,
+          -Math.sin(stride) * 0.025,
+          Math.sin(stride) * 0.012,
         );
       } else if (pose === 'a-pose') {
         torsoPivot.position.set(0, 0, 0);

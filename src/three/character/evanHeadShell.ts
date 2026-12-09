@@ -1,11 +1,24 @@
 import * as THREE from 'three';
-import { EvanExpressionId } from './evanRigTypes';
+import {
+  EvanExpressionId,
+  EvanFacialControls,
+  getExpressionFacialControls,
+} from '../types';
+
+export type HeadShellFacialWeights = Pick<
+  EvanFacialControls,
+  'mouthOpen' | 'mouthFrown' | 'mouthPress'
+>;
 
 export interface EvanHeadShellRig {
   group: THREE.Group;
+  headGeometry: THREE.BufferGeometry;
+  earsGeometry: THREE.BufferGeometry;
+  neckGeometry: THREE.BufferGeometry;
   materials: THREE.MeshStandardMaterial[];
   geometries: THREE.BufferGeometry[];
   setExpression: (expressionId: EvanExpressionId) => void;
+  setFacialControls: (weights: HeadShellFacialWeights) => void;
   setWireframe: (enabled: boolean) => void;
   dispose: () => void;
 }
@@ -25,14 +38,7 @@ const MAT_MOUTH_INTERIOR = 8;
 const MAT_TEETH = 9;
 
 interface MouthVariantSpec {
-  id:
-    | 'closed'
-    | 'quiet-exhale'
-    | 'focused-squint'
-    | 'tense-hesitation'
-    | 'quiet-dread'
-    | 'frozen-unease';
-  isParted: boolean;
+  id: 'closed' | 'mouth-open' | 'mouth-frown' | 'mouth-press';
   jawDrops: {
     r1: number[];
     r2: number[];
@@ -42,13 +48,12 @@ interface MouthVariantSpec {
     r6: [number[], number[]];
     r7: [number[], number[]];
   };
-  includeTeeth: boolean;
+  teethReveal: number;
   teethDropBelowUpperLip?: number;
 }
 
-const MOUTH_QUIET_EXHALE_SPEC: MouthVariantSpec = {
-  id: 'quiet-exhale',
-  isParted: true,
+const MOUTH_OPEN_SPEC: MouthVariantSpec = {
+  id: 'mouth-open',
   jawDrops: {
     r1: [-0.0009, -0.0009, -0.0006, -0.0002],
     r2: [-0.0014, -0.0013, -0.0008, -0.0003],
@@ -70,13 +75,12 @@ const MOUTH_QUIET_EXHALE_SPEC: MouthVariantSpec = {
       [0.0003, 0.0002, 0, 0],
     ],
   },
-  includeTeeth: true,
+  teethReveal: 1,
   teethDropBelowUpperLip: 0.0021,
 };
 
-const MOUTH_FOCUSED_SQUINT_SPEC: MouthVariantSpec = {
-  id: 'focused-squint',
-  isParted: false,
+const MOUTH_PRESS_SPEC: MouthVariantSpec = {
+  id: 'mouth-press',
   jawDrops: {
     r1: [0.0003, 0.0003, 0.0002, 0],
     r2: [0.0004, 0.0004, 0.0002, 0],
@@ -98,90 +102,33 @@ const MOUTH_FOCUSED_SQUINT_SPEC: MouthVariantSpec = {
       [-0.0002, -0.0002, 0, 0],
     ],
   },
-  includeTeeth: false,
+  teethReveal: 0,
 };
 
-const MOUTH_TENSE_HESITATION_SPEC: MouthVariantSpec = {
-  id: 'tense-hesitation',
-  isParted: true,
-  jawDrops: {
-    r1: [-0.0004, -0.0004, -0.0002, 0],
-    r2: [-0.0006, -0.0006, -0.0003, -0.0001],
-    r3: [-0.0008, -0.0007, -0.0004, -0.0001],
-    r4: [
-      [-0.0011, -0.0009, -0.0003, 0],
-      [-0.0003, -0.0002, 0, 0],
-    ],
-    r5: [
-      [-0.0010, -0.0007, 0.0002, 0.0001],
-      [-0.0002, -0.0001, 0.0001, 0],
-    ],
-    r6: [
-      [0.0004, 0.0002, -0.0001, 0],
-      [0.0005, 0.0004, 0.0001, 0],
-    ],
-    r7: [
-      [0.0001, 0.0001, 0, 0],
-      [0.0001, 0.0001, 0, 0],
-    ],
-  },
-  includeTeeth: true,
-  teethDropBelowUpperLip: 0.0010,
-};
-
-const MOUTH_QUIET_DREAD_SPEC: MouthVariantSpec = {
-  id: 'quiet-dread',
-  isParted: false,
+const MOUTH_FROWN_SPEC: MouthVariantSpec = {
+  id: 'mouth-frown',
   jawDrops: {
     r1: [-0.0001, -0.0001, 0, 0],
     r2: [-0.0001, -0.0001, 0, 0],
     r3: [0, 0, -0.0002, -0.0001],
     r4: [
-      [0.0007, 0.0005, -0.0008, -0.0004],
-      [0.0003, 0.0002, -0.0002, 0],
+      [0.0004, 0.0003, -0.0008, -0.0004],
+      [0.0002, 0.0001, -0.0002, 0],
     ],
     r5: [
-      [0.0009, 0.0006, -0.0014, -0.0007],
-      [0.0002, 0.0001, -0.0005, -0.0002],
+      [0.0005, 0.0003, -0.0014, -0.0007],
+      [0.0001, 0.0001, -0.0005, -0.0002],
     ],
     r6: [
-      [0.0007, 0.0005, -0.0013, -0.0007],
+      [0.0004, 0.0003, -0.0013, -0.0007],
       [0.0001, 0.0001, -0.0005, -0.0002],
     ],
     r7: [
-      [0.0003, 0.0002, -0.0003, -0.0001],
+      [0.0002, 0.0001, -0.0003, -0.0001],
       [0, 0, 0, 0],
     ],
   },
-  includeTeeth: false,
-};
-
-const MOUTH_FROZEN_UNEASE_SPEC: MouthVariantSpec = {
-  id: 'frozen-unease',
-  isParted: true,
-  jawDrops: {
-    r1: [-0.0006, -0.0006, -0.0004, -0.0001],
-    r2: [-0.0010, -0.0009, -0.0006, -0.0002],
-    r3: [-0.0013, -0.0012, -0.0007, -0.0002],
-    r4: [
-      [-0.0016, -0.0013, -0.0012, -0.0004],
-      [-0.0003, -0.0002, -0.0002, 0],
-    ],
-    r5: [
-      [-0.0016, -0.0012, -0.0013, -0.0006],
-      [-0.0001, -0.0001, -0.0003, -0.0001],
-    ],
-    r6: [
-      [0.0012, 0.0009, -0.0012, -0.0006],
-      [0.0008, 0.0007, -0.0003, -0.0001],
-    ],
-    r7: [
-      [0.0005, 0.0004, -0.0003, -0.0001],
-      [0.0002, 0.0002, 0, 0],
-    ],
-  },
-  includeTeeth: true,
-  teethDropBelowUpperLip: 0.0015,
+  teethReveal: 0,
 };
 
 function mirrorX(p: Pt3): Pt3 {
@@ -600,9 +547,9 @@ function createWeldedHeadGeometry(variant: 'closed' | MouthVariantSpec = 'closed
 
   for (let r = 0; r < numRows - 1; r++) {
     for (let c = 0; c < numCols - 1; c++) {
-      // For parted mouth expressions, replace the central c=0..1 mouth seam quads
-      // with sculpted inner lip bevels, recessed dark oral pocket, and optional teeth ridge.
-      if (mouthSpec?.isParted && r === 5 && (c === 0 || c === 1)) {
+      // Unify central c=0..1 mouth seam topology across all expressions so morph targets
+      // seamlessly blend from closed seam to parted oral pocket + teeth ridge.
+      if (r === 5 && (c === 0 || c === 1)) {
         continue;
       }
 
@@ -618,31 +565,36 @@ function createWeldedHeadGeometry(variant: 'closed' | MouthVariantSpec = 'closed
     }
   }
 
-  if (mouthSpec?.isParted) {
-    // Outer parted lip boundary rings (c=0 center, c=1 mid, c=2 corner pinch)
+  {
+    const teethReveal = mouthSpec?.teethReveal ?? 0;
+    // Outer lip boundary rings (c=0 center, c=1 mid, c=2 corner pinch)
     const L: [Pt3, Pt3, Pt3] = [rows[5][0], rows[5][1], rows[5][2]];
     const U: [Pt3, Pt3, Pt3] = [rows[6][0], rows[6][1], rows[6][2]];
 
+    const lipInwardZ = THREE.MathUtils.lerp(0.0012, 0.0018, teethReveal);
+    const upperInwardZ = THREE.MathUtils.lerp(0.0012, 0.0020, teethReveal);
+    const innerGapY = THREE.MathUtils.lerp(0.0004, 0.0006, teethReveal);
+
     // Inner vermilion bevel rings giving upper overhang & lower shelf thickness
     const Li: [Pt3, Pt3, Pt3] = [
-      [0.0, L[0][1] + 0.0005, L[0][2] - 0.0018],
-      [0.0072, L[1][1] + 0.0004, L[1][2] - 0.0017],
-      [0.0145, L[2][1] + 0.0002, L[2][2] - 0.0010],
+      [0.0, L[0][1] + 0.0004, L[0][2] - lipInwardZ],
+      [0.0072, L[1][1] + 0.0003, L[1][2] - lipInwardZ + 0.0001],
+      [0.0145, L[2][1] + 0.00015, L[2][2] - 0.0009],
     ];
     const Ui: [Pt3, Pt3, Pt3] = [
-      [0.0, U[0][1] - 0.0006, U[0][2] - 0.0020],
-      [0.0072, U[1][1] - 0.0005, U[1][2] - 0.0019],
-      [0.0145, U[2][1] - 0.0002, U[2][2] - 0.0010],
+      [0.0, U[0][1] - innerGapY, U[0][2] - upperInwardZ],
+      [0.0072, U[1][1] - innerGapY * 0.85, U[1][2] - upperInwardZ + 0.0001],
+      [0.0145, U[2][1] - 0.00015, U[2][2] - 0.0009],
     ];
 
     // Recessed oral pocket back wall (c=0, c=1)
     const Pbot: [Pt3, Pt3] = [
-      [0.0, Li[0][1] + 0.0003, 0.0856],
-      [0.0068, Li[1][1] + 0.0003, 0.0852],
+      [0.0, Li[0][1] + 0.0002, 0.0856],
+      [0.0068, Li[1][1] + 0.0002, 0.0852],
     ];
     const Ptop: [Pt3, Pt3] = [
-      [0.0, Ui[0][1] - 0.0003, 0.0856],
-      [0.0068, Ui[1][1] - 0.0003, 0.0852],
+      [0.0, Ui[0][1] - 0.0002, 0.0856],
+      [0.0068, Ui[1][1] - 0.0002, 0.0852],
     ];
 
     const lipInnerBucket = buckets[MAT_LIP_INNER];
@@ -666,47 +618,65 @@ function createWeldedHeadGeometry(variant: 'closed' | MouthVariantSpec = 'closed
     pushMirroredTri(pocketBucket, Ptop[1], Ui[2], Ui[1]);
     pushMirroredQuad(pocketBucket, Pbot[1], Li[2], Ui[2], Ptop[1]);
 
-    // Subtle muted upper-teeth ridge recessed behind the upper inner lip rim
-    if (mouthSpec.includeTeeth) {
-      const teethBucket = buckets[MAT_TEETH];
-      const topY = Ui[0][1] + 0.0006;
-      const dropBelow = mouthSpec.teethDropBelowUpperLip ?? 0.0020;
-      const teethStations: Array<{
-        x: number;
-        botY: number;
-        zFront: number;
-        zBack: number;
-      }> = [
-        { x: 0.0, botY: Ui[0][1] - dropBelow, zFront: 0.0897, zBack: 0.0879 },
-        { x: 0.0046, botY: Ui[0][1] - dropBelow + 0.0001, zFront: 0.0892, zBack: 0.0874 },
-        { x: 0.0090, botY: Ui[1][1] - dropBelow + 0.0002, zFront: 0.0881, zBack: 0.0865 },
-      ];
+    // Subtle muted upper-teeth ridge: tucked up behind upper lip when closed (teethReveal=0),
+    // smoothly emerging behind upper lip rim as mouthOpen increases.
+    const teethBucket = buckets[MAT_TEETH];
+    const dropBelow = mouthSpec?.teethDropBelowUpperLip ?? 0.0021;
+    const topY = THREE.MathUtils.lerp(Ui[0][1] + 0.0020, Ui[0][1] + 0.0006, teethReveal);
+    const botY0 = THREE.MathUtils.lerp(Ui[0][1] + 0.0006, Ui[0][1] - dropBelow, teethReveal);
+    const botY1 = THREE.MathUtils.lerp(Ui[0][1] + 0.0007, Ui[0][1] - dropBelow + 0.0001, teethReveal);
+    const botY2 = THREE.MathUtils.lerp(Ui[1][1] + 0.0007, Ui[1][1] - dropBelow + 0.0002, teethReveal);
 
-      for (let i = 0; i < teethStations.length - 1; i++) {
-        const s0 = teethStations[i];
-        const s1 = teethStations[i + 1];
-        const bF0: Pt3 = [s0.x, s0.botY, s0.zFront];
-        const bF1: Pt3 = [s1.x, s1.botY, s1.zFront];
-        const tF1: Pt3 = [s1.x, topY, s1.zFront - 0.0003];
-        const tF0: Pt3 = [s0.x, topY, s0.zFront - 0.0003];
-        const bB0: Pt3 = [s0.x, s0.botY + 0.0002, s0.zBack];
-        const bB1: Pt3 = [s1.x, s1.botY + 0.0002, s1.zBack];
+    const teethStations: Array<{
+      x: number;
+      botY: number;
+      zFront: number;
+      zBack: number;
+    }> = [
+      {
+        x: 0.0,
+        botY: botY0,
+        zFront: THREE.MathUtils.lerp(0.0882, 0.0897, teethReveal),
+        zBack: THREE.MathUtils.lerp(0.0872, 0.0879, teethReveal),
+      },
+      {
+        x: 0.0046,
+        botY: botY1,
+        zFront: THREE.MathUtils.lerp(0.0878, 0.0892, teethReveal),
+        zBack: THREE.MathUtils.lerp(0.0868, 0.0874, teethReveal),
+      },
+      {
+        x: 0.0090,
+        botY: botY2,
+        zFront: THREE.MathUtils.lerp(0.0870, 0.0881, teethReveal),
+        zBack: THREE.MathUtils.lerp(0.0862, 0.0865, teethReveal),
+      },
+    ];
 
-        // Front teeth arch face + subtle lower incisor bevel
-        pushMirroredQuad(teethBucket, bF0, bF1, tF1, tF0);
-        pushMirroredQuad(teethBucket, bB0, bB1, bF1, bF0);
-      }
+    for (let i = 0; i < teethStations.length - 1; i++) {
+      const s0 = teethStations[i];
+      const s1 = teethStations[i + 1];
+      const bF0: Pt3 = [s0.x, s0.botY, s0.zFront];
+      const bF1: Pt3 = [s1.x, s1.botY, s1.zFront];
+      const tF1: Pt3 = [s1.x, topY, s1.zFront - 0.0003];
+      const tF0: Pt3 = [s0.x, topY, s0.zFront - 0.0003];
+      const bB0: Pt3 = [s0.x, s0.botY + 0.0002, s0.zBack];
+      const bB1: Pt3 = [s1.x, s1.botY + 0.0002, s1.zBack];
 
-      // Outer lateral tooth end cap
-      const sLast = teethStations[teethStations.length - 1];
-      pushMirroredQuad(
-        teethBucket,
-        [sLast.x, sLast.botY, sLast.zFront],
-        [sLast.x, sLast.botY + 0.0002, sLast.zBack],
-        [sLast.x, topY, sLast.zBack],
-        [sLast.x, topY, sLast.zFront - 0.0003],
-      );
+      // Front teeth arch face + subtle lower incisor bevel
+      pushMirroredQuad(teethBucket, bF0, bF1, tF1, tF0);
+      pushMirroredQuad(teethBucket, bB0, bB1, bF1, bF0);
     }
+
+    // Outer lateral tooth end cap
+    const sLast = teethStations[teethStations.length - 1];
+    pushMirroredQuad(
+      teethBucket,
+      [sLast.x, sLast.botY, sLast.zFront],
+      [sLast.x, sLast.botY + 0.0002, sLast.zBack],
+      [sLast.x, topY, sLast.zBack],
+      [sLast.x, topY, sLast.zFront - 0.0003],
+    );
   }
 
   const crownApex: Pt3 = [0.0, 0.277, -0.008];
@@ -903,12 +873,36 @@ export function createEvanHeadShell(): EvanHeadShellRig {
     flatShading: true,
   });
 
-  const headGeoClosed = createWeldedHeadGeometry('closed');
-  const headGeoQuietExhale = createWeldedHeadGeometry(MOUTH_QUIET_EXHALE_SPEC);
-  const headGeoFocusedSquint = createWeldedHeadGeometry(MOUTH_FOCUSED_SQUINT_SPEC);
-  const headGeoTenseHesitation = createWeldedHeadGeometry(MOUTH_TENSE_HESITATION_SPEC);
-  const headGeoQuietDread = createWeldedHeadGeometry(MOUTH_QUIET_DREAD_SPEC);
-  const headGeoFrozenUnease = createWeldedHeadGeometry(MOUTH_FROZEN_UNEASE_SPEC);
+  const headGeo = createWeldedHeadGeometry('closed');
+  const mouthOpenGeo = createWeldedHeadGeometry(MOUTH_OPEN_SPEC);
+  const mouthFrownGeo = createWeldedHeadGeometry(MOUTH_FROWN_SPEC);
+  const mouthPressGeo = createWeldedHeadGeometry(MOUTH_PRESS_SPEC);
+
+  const buildRelativeDelta = (targetGeo: THREE.BufferGeometry, name: string) => {
+    const basePos = headGeo.getAttribute('position') as THREE.BufferAttribute;
+    const targetPos = targetGeo.getAttribute('position') as THREE.BufferAttribute;
+    if (basePos.count !== targetPos.count) {
+      throw new Error(
+        `Evan head morph "${name}" vertex count mismatch (${targetPos.count} vs ${basePos.count})`,
+      );
+    }
+    const delta = new Float32Array(basePos.count * 3);
+    for (let i = 0; i < delta.length; i++) {
+      delta[i] = targetPos.array[i] - basePos.array[i];
+    }
+    const attr = new THREE.Float32BufferAttribute(delta, 3);
+    attr.name = name;
+    targetGeo.dispose();
+    return attr;
+  };
+
+  headGeo.morphTargetsRelative = true;
+  headGeo.morphAttributes.position = [
+    buildRelativeDelta(mouthOpenGeo, 'mouthOpen'),
+    buildRelativeDelta(mouthFrownGeo, 'mouthFrown'),
+    buildRelativeDelta(mouthPressGeo, 'mouthPress'),
+  ];
+
   const earsGeo = createEarsGeometry();
   const neckGeo = createNeckGeometry();
 
@@ -924,8 +918,9 @@ export function createEvanHeadShell(): EvanHeadShellRig {
     mouthInteriorMat,
     teethMat,
   ];
-  const headMesh = new THREE.Mesh(headGeoClosed, headMaterials);
+  const headMesh = new THREE.Mesh(headGeo, headMaterials);
   headMesh.name = 'Evan_WeldedCraniumFace';
+  headMesh.updateMorphTargets();
 
   const earsMesh = new THREE.Mesh(earsGeo, skinMat);
   earsMesh.name = 'Evan_Ears';
@@ -952,62 +947,28 @@ export function createEvanHeadShell(): EvanHeadShellRig {
     teethMat,
     neckMat,
   ];
-  const allGeometries = [
-    headGeoClosed,
-    headGeoQuietExhale,
-    headGeoFocusedSquint,
-    headGeoTenseHesitation,
-    headGeoQuietDread,
-    headGeoFrozenUnease,
-    earsGeo,
-    neckGeo,
-  ];
+  const allGeometries = [headGeo, earsGeo, neckGeo];
 
-  let activeMouthVariant:
-    | 'closed'
-    | 'quiet-exhale'
-    | 'focused-squint'
-    | 'tense-hesitation'
-    | 'quiet-dread'
-    | 'frozen-unease' = 'closed';
+  const applyMouthWeights = (weights: HeadShellFacialWeights) => {
+    const influences = headMesh.morphTargetInfluences;
+    if (!influences) return;
+    influences[0] = THREE.MathUtils.clamp(weights.mouthOpen, 0, 1);
+    influences[1] = THREE.MathUtils.clamp(weights.mouthFrown, 0, 1);
+    influences[2] = THREE.MathUtils.clamp(weights.mouthPress, 0, 1);
+  };
 
   return {
     group,
+    headGeometry: headGeo,
+    earsGeometry: earsGeo,
+    neckGeometry: neckGeo,
     materials: allMaterials,
     geometries: allGeometries,
     setExpression: (expressionId: EvanExpressionId) => {
-      const nextVariant:
-        | 'closed'
-        | 'quiet-exhale'
-        | 'focused-squint'
-        | 'tense-hesitation'
-        | 'quiet-dread'
-        | 'frozen-unease' =
-        expressionId === 'quiet-exhale'
-          ? 'quiet-exhale'
-          : expressionId === 'focused-squint'
-            ? 'focused-squint'
-            : expressionId === 'tense-hesitation'
-              ? 'tense-hesitation'
-              : expressionId === 'quiet-dread'
-                ? 'quiet-dread'
-                : expressionId === 'frozen-unease'
-                  ? 'frozen-unease'
-                  : 'closed';
-      if (nextVariant === activeMouthVariant) return;
-      activeMouthVariant = nextVariant;
-      headMesh.geometry =
-        nextVariant === 'quiet-exhale'
-          ? headGeoQuietExhale
-          : nextVariant === 'focused-squint'
-            ? headGeoFocusedSquint
-            : nextVariant === 'tense-hesitation'
-              ? headGeoTenseHesitation
-              : nextVariant === 'quiet-dread'
-                ? headGeoQuietDread
-                : nextVariant === 'frozen-unease'
-                  ? headGeoFrozenUnease
-                  : headGeoClosed;
+      applyMouthWeights(getExpressionFacialControls(expressionId));
+    },
+    setFacialControls: (weights: HeadShellFacialWeights) => {
+      applyMouthWeights(weights);
     },
     setWireframe: (enabled: boolean) => {
       for (const mat of allMaterials) {

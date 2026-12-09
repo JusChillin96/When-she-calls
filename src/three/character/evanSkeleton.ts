@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { EvanExpressionId, EvanPartId, EvanPoseId } from './evanRigTypes';
+import { computeEvanWalkKinematics, EVAN_WALK_STRIDE_SPEED } from './evanLegsBoots';
+import {
+  EvanExpressionId,
+  EvanFacialControls,
+  EvanPartId,
+  EvanPoseId,
+  getExpressionFacialControls,
+} from '../types';
 
 export interface EvanBoneMap {
   hips: THREE.Bone;
@@ -85,6 +92,7 @@ export interface EvanSkeletonRig {
     animated: boolean;
     pelvisY: number;
     expression: EvanExpressionId;
+    facialControls?: EvanFacialControls;
     gazeOverride: number | null;
   }) => void;
   createOverlayHelper: () => THREE.SkeletonHelper;
@@ -104,36 +112,6 @@ function makeBone(name: string, x: number, y: number, z: number, parent?: THREE.
   b.position.set(x, y, z);
   if (parent) parent.add(b);
   return b;
-}
-
-function getDefaultGaze(expression: EvanExpressionId): { x: number; y: number } {
-  const x =
-    expression === 'guarded-side-eye'
-      ? 1.0
-      : expression === 'tense-hesitation'
-        ? -0.62
-        : expression === 'quiet-dread'
-          ? -0.35
-          : expression === 'frozen-unease'
-            ? -0.45
-            : 0.0;
-  const y =
-    expression === 'guarded-side-eye'
-      ? -0.02
-      : expression === 'dismissive-fatigue'
-        ? -0.18
-        : expression === 'quiet-exhale'
-          ? -0.12
-          : expression === 'focused-squint'
-            ? -0.09
-            : expression === 'tense-hesitation'
-              ? -0.05
-              : expression === 'quiet-dread'
-                ? -0.14
-                : expression === 'frozen-unease'
-                  ? -0.08
-                  : 0.0;
-  return { x, y };
 }
 
 /**
@@ -197,7 +175,7 @@ export function createEvanSkeleton(): EvanSkeletonRig {
     const pinkyTip = makeBone(`Evan_${side}PinkyTip`, 0, -FINGER_PROX_SPECS[3].distLen, 0, pinky2);
 
     const rightGripBone =
-      side === 'Right' ? makeBone('Evan_RightGripBone', 0.016, -0.055, 0.008, hand) : undefined;
+      side === 'Right' ? makeBone('Evan_RightGripBone', 0.022, -0.052, 0.005, hand) : undefined;
 
     return {
       shoulder,
@@ -317,17 +295,40 @@ export function createEvanSkeleton(): EvanSkeletonRig {
     fingerBones.thumb2.rotation.set(-0.18 * thumbPinch, 0, -sign * (0.18 + thumbPinch * 0.46));
   };
 
+  const syncFlashlightGripBones = (fingerBones: EvanBoneMap['fingers']['right']) => {
+    // Tight cylindrical hammer-fist wrap conforming to the slightly slanted barrel across the right palm
+    const gripSpecs = [
+      { prox: fingerBones.index1, dist: fingerBones.index2, splayX: -0.015, proxCurl: 1.48, distCurl: 1.42 },
+      { prox: fingerBones.middle1, dist: fingerBones.middle2, splayX: 0.0, proxCurl: 1.62, distCurl: 1.45 },
+      { prox: fingerBones.ring1, dist: fingerBones.ring2, splayX: 0.015, proxCurl: 1.65, distCurl: 1.38 },
+      { prox: fingerBones.pinky1, dist: fingerBones.pinky2, splayX: 0.03, proxCurl: 1.38, distCurl: 1.35 },
+    ];
+    for (const f of gripSpecs) {
+      f.prox.rotation.set(f.splayX, 0, f.proxCurl);
+      f.dist.rotation.set(0, 0, f.distCurl);
+    }
+    // Thumb opposes across the upper barrel and hooks down over the index knuckle
+    fingerBones.thumb1.rotation.set(0.18, 0.25, 1.18);
+    fingerBones.thumb2.rotation.set(0.08, 0, -0.78);
+  };
+
   const syncFromPose: EvanSkeletonRig['syncFromPose'] = ({
     pose,
     elapsedSec,
     animated,
     pelvisY,
     expression,
+    facialControls,
     gazeOverride,
   }) => {
     const t = animated ? elapsedSec : 0;
     hips.position.set(0, pelvisY - 0.555, 0);
-    hips.rotation.set(0, 0, 0);
+    if (pose === 'walk') {
+      const stride = t * EVAN_WALK_STRIDE_SPEED;
+      hips.rotation.set(0, -Math.sin(stride) * 0.035, Math.sin(stride) * 0.015);
+    } else {
+      hips.rotation.set(0, 0, 0);
+    }
 
     // 1. Torso spine + chest + neck anatomical bend
     let torsoTy = 0;
@@ -347,16 +348,17 @@ export function createEvanSkeleton(): EvanSkeletonRig {
       neckRx = 0.05 + breath * 0.015;
       neckRy = Math.sin(t * 0.55) * 0.03;
     } else if (pose === 'walk') {
-      const stride = t * 4.2;
-      const bob = Math.abs(Math.sin(stride)) * 0.008;
-      torsoTy = bob * 0.65;
-      torsoRx = 0.05;
-      torsoRy = Math.sin(stride) * -0.035;
-      torsoRz = Math.sin(stride) * 0.014;
-      neckTy = bob * 0.35;
-      neckRx = 0.06 + Math.sin(stride * 2) * 0.018;
-      neckRy = Math.cos(stride) * 0.035;
-      neckRz = Math.sin(stride) * 0.015;
+      const stride = t * EVAN_WALK_STRIDE_SPEED;
+      // Pelvis already dips at double-support & rises at mid-stance; add subtle weary chest settle
+      const settle = Math.cos(stride * 2) * 0.003;
+      torsoTy = settle;
+      torsoRx = 0.085;
+      torsoRy = Math.sin(stride) * 0.045;
+      torsoRz = -Math.sin(stride) * 0.018;
+      neckTy = settle * 0.5;
+      neckRx = 0.085 + Math.cos(stride * 2) * 0.016;
+      neckRy = -Math.sin(stride) * 0.025;
+      neckRz = Math.sin(stride) * 0.012;
     } else if (pose === 'flashlight-draw') {
       const pulse = Math.sin(t * 1.8);
       torsoTy = pulse * 0.001;
@@ -393,19 +395,20 @@ export function createEvanSkeleton(): EvanSkeletonRig {
       rightArm.hand.rotation.set(-0.50, 0.10, 0.98);
       syncFingerBones(rightArm.fingers, -1, 0.85, 0.58);
     } else if (pose === 'walk') {
-      const stride = t * 4.2;
-      const swingL = Math.sin(stride) * 0.30;
-      const swingR = -Math.sin(stride) * 0.30;
+      const stride = t * EVAN_WALK_STRIDE_SPEED;
+      const swingL = Math.sin(stride) * 0.24;
+      const swingR = -Math.sin(stride) * 0.24;
 
-      leftArm.upperArm.rotation.set(0.05 + swingL, 0.02, 0.11);
-      leftArm.forearm.rotation.set(-0.26 - Math.max(0, -swingL) * 0.32, 0, -0.04);
-      leftArm.hand.rotation.set(0.04, 0, -0.06);
-      syncFingerBones(leftArm.fingers, 1, 0.28, 0.22);
+      // Left arm swings opposite to left leg (positive rot.x = backward when left leg swings forward)
+      leftArm.upperArm.rotation.set(0.08 + swingL, 0.02, 0.11);
+      leftArm.forearm.rotation.set(-0.22 - Math.max(0, -swingL) * 0.22, 0, -0.04);
+      leftArm.hand.rotation.set(0.05, 0, -0.06);
+      syncFingerBones(leftArm.fingers, 1, 0.36, 0.26);
 
-      rightArm.upperArm.rotation.set(0.05 + swingR, -0.02, -0.11);
-      rightArm.forearm.rotation.set(-0.26 - Math.max(0, -swingR) * 0.32, 0, 0.04);
-      rightArm.hand.rotation.set(0.04, 0, 0.06);
-      syncFingerBones(rightArm.fingers, -1, 0.28, 0.22);
+      rightArm.upperArm.rotation.set(0.08 + swingR, -0.02, -0.11);
+      rightArm.forearm.rotation.set(-0.22 - Math.max(0, -swingR) * 0.22, 0, 0.04);
+      rightArm.hand.rotation.set(0.05, 0, 0.06);
+      syncFingerBones(rightArm.fingers, -1, 0.36, 0.26);
     } else if (pose === 'a-pose') {
       leftArm.upperArm.rotation.set(0.02, 0, 0.76);
       leftArm.forearm.rotation.set(-0.08, 0, 0.02);
@@ -427,10 +430,11 @@ export function createEvanSkeleton(): EvanSkeletonRig {
       leftArm.hand.rotation.set(0.06, 0, -0.08);
       syncFingerBones(leftArm.fingers, 1, 0.46, 0.30);
 
-      rightArm.upperArm.rotation.set(-0.42 + pulse * 0.018, -0.08, -0.16);
-      rightArm.forearm.rotation.set(-1.18 + pulse * 0.02, 0, 0.14);
-      rightArm.hand.rotation.set(-0.18, -0.12, 0.08);
-      syncFingerBones(rightArm.fingers, -1, 0.78, 0.68);
+      rightArm.shoulder.rotation.set(-0.08, 0, 0);
+      rightArm.upperArm.rotation.set(-0.88 + pulse * 0.016, -0.08, -0.14);
+      rightArm.forearm.rotation.set(-0.32 + pulse * 0.018, -0.12, 0.14);
+      rightArm.hand.rotation.set(0.90, -0.16, 0.06);
+      syncFlashlightGripBones(rightArm.fingers);
     }
 
     // 3. Legs & Boots
@@ -443,19 +447,15 @@ export function createEvanSkeleton(): EvanSkeletonRig {
       rightLeg.lowerLeg.rotation.set(0, 0, 0);
       rightLeg.foot.rotation.set(0, 0, 0.05);
     } else if (pose === 'walk') {
-      const stride = t * 4.2;
-      const swingL = -Math.sin(stride) * 0.34;
-      const swingR = Math.sin(stride) * 0.34;
-      const liftL = Math.max(0, -Math.cos(stride)) * 0.36;
-      const liftR = Math.max(0, Math.cos(stride)) * 0.36;
+      const walk = computeEvanWalkKinematics(elapsedSec, animated);
 
-      leftLeg.upperLeg.rotation.set(swingL, 0.02, 0.02);
-      leftLeg.lowerLeg.rotation.set(0.08 + liftL, 0, 0);
-      leftLeg.foot.rotation.set(-swingL * 0.45 - liftL * 0.35, 0, -0.02);
+      leftLeg.upperLeg.rotation.set(walk.left.hipRx, 0.02, 0.02);
+      leftLeg.lowerLeg.rotation.set(walk.left.kneeRx, 0, 0);
+      leftLeg.foot.rotation.set(walk.left.footRx, 0, -0.02);
 
-      rightLeg.upperLeg.rotation.set(swingR, -0.02, -0.02);
-      rightLeg.lowerLeg.rotation.set(0.08 + liftR, 0, 0);
-      rightLeg.foot.rotation.set(-swingR * 0.45 - liftR * 0.35, 0, 0.02);
+      rightLeg.upperLeg.rotation.set(walk.right.hipRx, -0.02, -0.02);
+      rightLeg.lowerLeg.rotation.set(walk.right.kneeRx, 0, 0);
+      rightLeg.foot.rotation.set(walk.right.footRx, 0, 0.02);
     } else if (pose === 'flashlight-draw') {
       const pulse = Math.sin(t * 1.8);
       leftLeg.upperLeg.rotation.set(-0.14, 0.08, 0.06);
@@ -476,36 +476,29 @@ export function createEvanSkeleton(): EvanSkeletonRig {
       rightLeg.foot.rotation.set(-0.06, 0, 0.04);
     }
 
-    // 4. Facial Bones (Eye gaze, Jaw parting, Brow lift)
-    const defGaze = getDefaultGaze(expression);
-    const gazeX = gazeOverride === null ? defGaze.x : THREE.MathUtils.clamp(gazeOverride, -1, 1);
+    // 4. Facial Bones (Continuous Eye gaze, Jaw parting, Brow lift)
+    const fc = facialControls ?? getExpressionFacialControls(expression);
+    const gazeX = THREE.MathUtils.clamp(
+      gazeOverride === null ? fc.gazeX : gazeOverride,
+      -1,
+      1,
+    );
+    const gazeY = THREE.MathUtils.clamp(fc.gazeY, -1, 1);
     const yaw = gazeX * 0.38;
-    const pitch = -defGaze.y * 0.35;
+    const pitch = -gazeY * 0.085;
     leftEye.rotation.set(pitch, yaw + 0.09, 0);
     rightEye.rotation.set(pitch, yaw - 0.09, 0);
 
-    const jawOpen =
-      expression === 'quiet-exhale'
-        ? 0.09
-        : expression === 'frozen-unease'
-          ? 0.065
-          : expression === 'tense-hesitation'
-            ? 0.035
-            : 0.0;
+    const jawOpen = THREE.MathUtils.clamp(fc.mouthOpen, 0, 1) * 0.09;
     jaw.rotation.set(jawOpen, 0, 0);
 
-    const browOffset =
-      expression === 'frozen-unease'
-        ? 0.004
-        : expression === 'quiet-dread'
-          ? 0.003
-          : expression === 'focused-squint'
-            ? -0.003
-            : expression === 'dismissive-fatigue'
-              ? -0.0015
-              : 0;
-    leftBrow.position.y = 0.095 + browOffset;
-    rightBrow.position.y = 0.095 + browOffset;
+    const baseBrowLift =
+      THREE.MathUtils.clamp(fc.browInnerUp, 0, 1) * 0.004 -
+      THREE.MathUtils.clamp(fc.browFurrow, 0, 1) * 0.003 -
+      THREE.MathUtils.clamp(fc.browLower, 0, 1) * 0.0015;
+    const asym = THREE.MathUtils.clamp(fc.browAsymmetry, -1, 1);
+    leftBrow.position.y = 0.095 + baseBrowLift + asym * 0.0012;
+    rightBrow.position.y = 0.095 + baseBrowLift - asym * 0.0012;
 
     skeleton.update();
   };

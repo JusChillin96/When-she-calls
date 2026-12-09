@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createEvanCharacterRig } from './evanAssembly';
-import { EVAN_PARTS } from './evanRigTypes';
+import { EVAN_PARTS } from '../types';
 
 test('Gate 1: all 7 character modules and assembled rig are marked approved', () => {
   assert.equal(EVAN_PARTS.length, 8);

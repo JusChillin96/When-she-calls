@@ -114,7 +114,12 @@ test('Arms & Hands: walk and flashlight-draw poses maintain torso clearance and 
     const grip = new THREE.Vector3();
     rig.skeletonRig.bones.rightGripBone.getWorldPosition(grip).applyMatrix4(invChestDraw);
     grip.y -= 0.135;
-    assert.ok(grip.z > 0.28 && grip.y > -0.38, 'Right flashlight grip bone should be raised forward');
+    assert.ok(grip.z > 0.28 && grip.y > -0.38, `Right flashlight grip bone should be raised forward (${grip.y.toFixed(3)}, ${grip.z.toFixed(3)})`);
+    assert.ok(
+      rig.skeletonRig.bones.fingers.right.middle1.rotation.z >= 1.35 &&
+        rig.skeletonRig.bones.fingers.right.middle2.rotation.z >= 1.30,
+      'Right-hand fingers must curl deeply into a closed flashlight grip',
+    );
 
     rig.setActivePart('assembled');
     const worldV = new THREE.Vector3();

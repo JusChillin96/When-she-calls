@@ -107,9 +107,46 @@ test('Backpack & Flashlight: flashlight reparents cleanly between HolsterFlashli
     rig.backpackFlashlight.flashlightGroup.getWorldPosition(flashWorldPos);
     rig.skeletonRig.bones.rightGripBone.getWorldPosition(gripWorldPos);
     assert.ok(
-      flashWorldPos.distanceTo(gripWorldPos) < 0.04,
-      'Flashlight grip origin aligns with right hand palm cavity',
+      flashWorldPos.distanceTo(gripWorldPos) < 0.02,
+      `Flashlight grip origin aligns tightly with right hand palm cavity (${flashWorldPos.distanceTo(gripWorldPos).toFixed(4)}m)`,
     );
+
+    // Verify tactical beam aims forward (+Z) and slightly downward (-Y)
+    const flashQuat = new THREE.Quaternion();
+    rig.backpackFlashlight.flashlightGroup.getWorldQuaternion(flashQuat);
+    const beamDir = new THREE.Vector3(0, 0, 1).applyQuaternion(flashQuat).normalize();
+    assert.ok(beamDir.z > 0.88, `Flashlight beam must point forward (+Z), got z=${beamDir.z.toFixed(3)}`);
+    assert.ok(
+      beamDir.y < -0.02 && beamDir.y > -0.35,
+      `Flashlight beam should angle gently downward (~8deg), got y=${beamDir.y.toFixed(3)}`,
+    );
+
+    // Verify all 4 fingertips and thumb tip wrap snugly around the flashlight barrel axis
+    const barrelStart = new THREE.Vector3(0, 0, -0.066).applyMatrix4(
+      rig.backpackFlashlight.flashlightGroup.matrixWorld,
+    );
+    const barrelEnd = new THREE.Vector3(0, 0, 0.032).applyMatrix4(
+      rig.backpackFlashlight.flashlightGroup.matrixWorld,
+    );
+    const barrelLine = new THREE.Line3(barrelStart, barrelEnd);
+    const closest = new THREE.Vector3();
+    const tipPos = new THREE.Vector3();
+    const rightFingers = rig.skeletonRig.bones.fingers.right;
+    for (const [name, tipBone] of [
+      ['indexTip', rightFingers.indexTip],
+      ['middleTip', rightFingers.middleTip],
+      ['ringTip', rightFingers.ringTip],
+      ['pinkyTip', rightFingers.pinkyTip],
+      ['thumbTip', rightFingers.thumbTip],
+    ] as const) {
+      tipBone.getWorldPosition(tipPos);
+      barrelLine.closestPointToPoint(tipPos, true, closest);
+      const radialDist = tipPos.distanceTo(closest);
+      assert.ok(
+        radialDist >= 0.011 && radialDist <= 0.030,
+        `${name} radial distance to barrel (${radialDist.toFixed(4)}m) should clasp 31mm barrel cleanly`,
+      );
+    }
 
     rig.setActivePart('backpack-flashlight');
     assert.equal(
