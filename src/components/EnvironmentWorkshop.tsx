@@ -4,7 +4,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Camera, PanelRightClose, PanelRightOpen, UserCheck } from 'lucide-react';
 import { createEvanCharacterRig, EvanCharacterRig } from '../three/character';
-import { createEnvStreet, EnvStreetRig } from '../three/environment';
+import {
+  createEnvBuildings,
+  createEnvPropsWeather,
+  createEnvStreetEnhanced,
+  createEnvSubway,
+  EnvBuildingsRig,
+  EnvPropsWeatherRig,
+  EnvStreetRig,
+  EnvSubwayRig,
+} from '../three/environment';
 import {
   ENV_CAMERA_PRESETS,
   ENV_STAGES,
@@ -41,29 +50,37 @@ function detectSoftwareWebGL(): boolean {
  */
 function createUrbanNightEnvScene(): THREE.Scene {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color('#0c1118');
+  envScene.background = new THREE.Color('#090e15');
 
   const skyCard = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 18),
-    new THREE.MeshBasicMaterial({ color: '#1d2734', side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(14, 28),
+    new THREE.MeshBasicMaterial({ color: '#3b4e64', side: THREE.DoubleSide }),
   );
   skyCard.position.set(0, 8, 0);
   skyCard.rotation.x = Math.PI / 2;
   envScene.add(skyCard);
 
-  const warmHorizon = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 5),
-    new THREE.MeshBasicMaterial({ color: '#2b241d', side: THREE.DoubleSide }),
+  const cloudGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(6, 22),
+    new THREE.MeshBasicMaterial({ color: '#566d87', side: THREE.DoubleSide }),
   );
-  warmHorizon.position.set(8, 3, -5);
+  cloudGlow.position.set(-0.5, 7.6, 0);
+  cloudGlow.rotation.x = Math.PI / 2;
+  envScene.add(cloudGlow);
+
+  const warmHorizon = new THREE.Mesh(
+    new THREE.PlaneGeometry(7, 3.2),
+    new THREE.MeshBasicMaterial({ color: '#8f5824', side: THREE.DoubleSide }),
+  );
+  warmHorizon.position.set(8, 3.5, -5);
   warmHorizon.lookAt(0, 0, 0);
   envScene.add(warmHorizon);
 
   const coolHorizon = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 4),
-    new THREE.MeshBasicMaterial({ color: '#1b2632', side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(8, 3.6),
+    new THREE.MeshBasicMaterial({ color: '#24525c', side: THREE.DoubleSide }),
   );
-  coolHorizon.position.set(-8, 2.5, 6);
+  coolHorizon.position.set(-8, 3, 6);
   coolHorizon.lookAt(0, 0, 0);
   envScene.add(coolHorizon);
 
@@ -78,7 +95,7 @@ export function EnvironmentWorkshop({
 
   const [inspectorTab, setInspectorTab] = useState<EnvInspectorTab>('modules');
   const [panelCollapsed, setPanelCollapsed] = useState<boolean>(false);
-  const [activeStage, setActiveStage] = useState<EnvStageId>('street');
+  const [activeStage, setActiveStage] = useState<EnvStageId>('props');
   const [showBig, setShowBig] = useState<boolean>(true);
   const [showMedium, setShowMedium] = useState<boolean>(true);
   const [showSmall, setShowSmall] = useState<boolean>(true);
@@ -92,7 +109,10 @@ export function EnvironmentWorkshop({
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
 
   const envRootRef = useRef<THREE.Group | null>(null);
-  const streetRigRef = useRef<EnvStreetRig | null>(null);
+  const streetEnhancedRigRef = useRef<EnvStreetRig | null>(null);
+  const buildingsRigRef = useRef<EnvBuildingsRig | null>(null);
+  const subwayRigRef = useRef<EnvSubwayRig | null>(null);
+  const propsWeatherRigRef = useRef<EnvPropsWeatherRig | null>(null);
   const evanRigRef = useRef<EvanCharacterRig | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
@@ -224,7 +244,7 @@ export function EnvironmentWorkshop({
     controls.dampingFactor = 0.07;
     controls.minDistance = 0.6;
     controls.maxDistance = 42.0;
-    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.maxPolarAngle = Math.PI * 0.72;
     controls.update();
 
     const cancelTransition = () => {
@@ -232,16 +252,16 @@ export function EnvironmentWorkshop({
     };
     controls.addEventListener('start', cancelTransition);
 
-    // Three-point inspection lighting (warm street key, cool sky hemi, subtle teal rim)
+    // Three-point inspection lighting positioned above the street canyon so roofs don't occlude shadows
     const keyLight = new THREE.DirectionalLight('#f8e4c8', 2.2);
-    keyLight.position.set(7, 12, -8);
-    keyLight.target.position.set(-1.5, 0, 2);
+    keyLight.position.set(3.8, 22, -10);
+    keyLight.target.position.set(-2.0, 2.5, 2);
     scene.add(keyLight.target);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 45;
-    const d = 16;
+    keyLight.shadow.camera.near = 4;
+    keyLight.shadow.camera.far = 65;
+    const d = 24;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
@@ -249,11 +269,18 @@ export function EnvironmentWorkshop({
     keyLight.shadow.bias = -0.0006;
     scene.add(keyLight);
 
-    const hemiLight = new THREE.HemisphereLight('#7890a8', '#151b22', 1.15);
+    const hemiLight = new THREE.HemisphereLight('#94acc4', '#1d2630', 1.35);
     scene.add(hemiLight);
 
+    // Subtle opposing bounce so the Left (-X facing) row reveals brick relief and fire escapes
+    const crossFillLight = new THREE.DirectionalLight('#8da4be', 0.85);
+    crossFillLight.position.set(-3.4, 18, -8);
+    crossFillLight.target.position.set(2.5, 3.0, 3);
+    scene.add(crossFillLight.target);
+    scene.add(crossFillLight);
+
     const rimLight = new THREE.DirectionalLight('#5eead4', 0.85);
-    rimLight.position.set(-8, 6, 12);
+    rimLight.position.set(-3.2, 18, 16);
     scene.add(rimLight);
 
     // Environment root
@@ -262,9 +289,21 @@ export function EnvironmentWorkshop({
     envRootRef.current = envRoot;
     scene.add(envRoot);
 
-    const streetRig = createEnvStreet();
-    streetRigRef.current = streetRig;
-    envRoot.add(streetRig.group);
+    const streetEnhancedRig = createEnvStreetEnhanced();
+    streetEnhancedRigRef.current = streetEnhancedRig;
+    envRoot.add(streetEnhancedRig.group);
+
+    const buildingsRig = createEnvBuildings();
+    buildingsRigRef.current = buildingsRig;
+    envRoot.add(buildingsRig.group);
+
+    const subwayRig = createEnvSubway();
+    subwayRigRef.current = subwayRig;
+    envRoot.add(subwayRig.group);
+
+    const propsWeatherRig = createEnvPropsWeather();
+    propsWeatherRigRef.current = propsWeatherRig;
+    envRoot.add(propsWeatherRig.group);
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -299,33 +338,37 @@ export function EnvironmentWorkshop({
 
     const applyLighting = (mode: EnvLightingMode) => {
       if (mode === 'night-ambient') {
-        if (scene.background instanceof THREE.Color) scene.background.set('#05070a');
+        if (scene.background instanceof THREE.Color) scene.background.set('#080d14');
         if (scene.fog instanceof THREE.FogExp2) {
-          scene.fog.color.set('#05070a');
-          scene.fog.density = 0.042;
+          scene.fog.color.set('#080d14');
+          scene.fog.density = 0.028;
         }
-        scene.environmentIntensity = 0.5;
+        scene.environmentIntensity = 0.56;
         keyLight.color.set('#f59e0b');
-        keyLight.intensity = 1.55;
-        hemiLight.color.set('#2a394b');
-        hemiLight.groundColor.set('#050709');
-        hemiLight.intensity = 0.55;
+        keyLight.intensity = 1.45;
+        crossFillLight.color.set('#4c6a88');
+        crossFillLight.intensity = 0.42;
+        hemiLight.color.set('#374b63');
+        hemiLight.groundColor.set('#080c12');
+        hemiLight.intensity = 0.68;
         rimLight.color.set('#2dd4bf');
-        rimLight.intensity = 0.65;
+        rimLight.intensity = 0.38;
       } else {
         if (scene.background instanceof THREE.Color) scene.background.set('#141b22');
         if (scene.fog instanceof THREE.FogExp2) {
           scene.fog.color.set('#141b22');
-          scene.fog.density = 0.02;
+          scene.fog.density = 0.017;
         }
-        scene.environmentIntensity = 0.65;
+        scene.environmentIntensity = 0.82;
         keyLight.color.set('#f6eadb');
-        keyLight.intensity = 2.05;
-        hemiLight.color.set('#849bb3');
-        hemiLight.groundColor.set('#182028');
-        hemiLight.intensity = 1.15;
+        keyLight.intensity = 2.1;
+        crossFillLight.color.set('#96adc4');
+        crossFillLight.intensity = 0.92;
+        hemiLight.color.set('#9ab0c8');
+        hemiLight.groundColor.set('#1f2833');
+        hemiLight.intensity = 1.38;
         rimLight.color.set('#94a3b8');
-        rimLight.intensity = 0.6;
+        rimLight.intensity = 0.65;
       }
     };
 
@@ -333,11 +376,45 @@ export function EnvironmentWorkshop({
       const live = liveStateRef.current;
       applyLighting(live.lightingMode);
 
-      if (streetRigRef.current) {
-        streetRigRef.current.bigGroup.visible = live.showBig;
-        streetRigRef.current.mediumGroup.visible = live.showMedium;
-        streetRigRef.current.smallGroup.visible = live.showSmall;
-        streetRigRef.current.setWireframe(live.wireframe);
+      if (streetEnhancedRigRef.current) {
+        streetEnhancedRigRef.current.bigGroup.visible = live.showBig;
+        streetEnhancedRigRef.current.mediumGroup.visible = live.showMedium;
+        streetEnhancedRigRef.current.smallGroup.visible = live.showSmall;
+        streetEnhancedRigRef.current.setWireframe(live.wireframe);
+      }
+
+      if (buildingsRigRef.current) {
+        buildingsRigRef.current.bigGroup.visible = live.showBig;
+        buildingsRigRef.current.mediumGroup.visible = live.showMedium;
+        buildingsRigRef.current.smallGroup.visible = live.showSmall;
+        buildingsRigRef.current.setWireframe(live.wireframe);
+      }
+
+      const advanceClock = (live.placeEvan && live.evanAnimated) || (!isSoftwareGl && live.showSmall);
+      if (advanceClock) {
+        elapsedSecRef.current += delta;
+      }
+
+      if (subwayRigRef.current) {
+        subwayRigRef.current.bigGroup.visible = live.showBig;
+        subwayRigRef.current.mediumGroup.visible = live.showMedium;
+        subwayRigRef.current.smallGroup.visible = live.showSmall;
+        subwayRigRef.current.setWireframe(live.wireframe);
+        subwayRigRef.current.update(
+          isSoftwareGl ? 0.35 : elapsedSecRef.current,
+          live.lightingMode,
+        );
+      }
+
+      if (propsWeatherRigRef.current) {
+        propsWeatherRigRef.current.bigGroup.visible = live.showBig;
+        propsWeatherRigRef.current.mediumGroup.visible = live.showMedium;
+        propsWeatherRigRef.current.smallGroup.visible = live.showSmall;
+        propsWeatherRigRef.current.setWireframe(live.wireframe);
+        propsWeatherRigRef.current.update(
+          isSoftwareGl ? 0.35 : elapsedSecRef.current,
+          live.lightingMode,
+        );
       }
 
       if (live.placeEvan) {
@@ -353,9 +430,6 @@ export function EnvironmentWorkshop({
         const evan = evanRigRef.current;
         evan.root.visible = true;
         evan.setWireframe(live.wireframe);
-        if (live.evanAnimated) {
-          elapsedSecRef.current += delta;
-        }
         evan.applyPose(live.evanPose, elapsedSecRef.current, live.evanAnimated);
       } else if (evanRigRef.current) {
         evanRigRef.current.root.visible = false;
@@ -412,6 +486,7 @@ export function EnvironmentWorkshop({
           const live = liveStateRef.current;
           const needsContinuous =
             (live.placeEvan && live.evanAnimated) ||
+            (!isSoftwareGl && live.showSmall) ||
             cameraTransitionRef.current.active ||
             renderDirty;
           if (needsContinuous) {
@@ -460,9 +535,21 @@ export function EnvironmentWorkshop({
         evanRigRef.current.dispose();
         evanRigRef.current = null;
       }
-      if (streetRigRef.current) {
-        streetRigRef.current.dispose();
-        streetRigRef.current = null;
+      if (streetEnhancedRigRef.current) {
+        streetEnhancedRigRef.current.dispose();
+        streetEnhancedRigRef.current = null;
+      }
+      if (buildingsRigRef.current) {
+        buildingsRigRef.current.dispose();
+        buildingsRigRef.current = null;
+      }
+      if (subwayRigRef.current) {
+        subwayRigRef.current.dispose();
+        subwayRigRef.current = null;
+      }
+      if (propsWeatherRigRef.current) {
+        propsWeatherRigRef.current.dispose();
+        propsWeatherRigRef.current = null;
       }
       envRootRef.current = null;
       sceneRef.current = null;

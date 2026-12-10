@@ -459,7 +459,15 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 ];
 
 export type EnvStageId = 'street' | 'buildings' | 'subway' | 'props';
-export type EnvCameraPresetId = 'birds-eye' | 'street-corridor' | 'worms-eye' | 'subway-cutout';
+export type EnvCameraPresetId =
+  | 'birds-eye'
+  | 'street-corridor'
+  | 'stoops-walk'
+  | 'facade-skyline'
+  | 'worms-eye'
+  | 'subway-cutout'
+  | 'stairwell-abyss'
+  | 'under-canopy';
 
 export interface EnvStageMeta {
   id: EnvStageId;
@@ -482,8 +490,8 @@ export const ENV_STREET_BOUNDS = {
   sidewalkWidth: 3.4,
   curbDropY: -0.14,
   subwayCutout: {
-    minX: -5.65,
-    maxX: -3.85,
+    minX: -6.02,
+    maxX: -3.62,
     minZ: 3.6,
     maxZ: 9.6,
   },
@@ -496,28 +504,31 @@ export const ENV_STAGES: EnvStageMeta[] = [
     label: 'Street & Sidewalks',
     built: true,
     summary:
-      'Contoured asphalt with tire tracks & potholes, tar seams, manholes, utility plates, curb inlets, cracked slabs, puddles, and gutter litter.',
+      '512px wet aggregate asphalt with tire tracks & potholes, pothole rubble, mossy curb joints, feathered iridescent ripple puddles, and gutter litter.',
   },
   {
     id: 'buildings',
     step: 2,
     label: 'Brick Row Buildings',
-    built: false,
-    summary: 'Queued next after Street review: 3–4 story low-poly urban facades, stoops, lintels, and recessed windows.',
+    built: true,
+    summary:
+      '3–4 story NYC brownstones & brick tenements with recessed window bays, stoops, bracketed cornices, fire escapes, downspouts, and 4 dim amber rooms.',
   },
   {
     id: 'subway',
     step: 3,
     label: 'Subway Entrance',
-    built: false,
-    summary: 'Queued: sunken concrete stairwell, rusted parapet railings, inner handrails, and teal fluorescent tube.',
+    built: true,
+    summary:
+      '2.4m wider NYC open iron parapet, corner globe posts, wide porcelain station sign, glazed tile band, dual flickering pale-teal fluorescent tubes, and 14-step descent into a pitch-black void.',
   },
   {
     id: 'props',
     step: 4,
     label: 'Props & Night Weather',
-    built: false,
-    summary: 'Queued: amber streetlamps, curbside trash bags, diagonal rain streaks, drifting mist, and puddle ripples.',
+    built: true,
+    summary:
+      '1 hero amber streetlamp + 3 receding curb lamps, glossy dark trash bag mounds, NYC fire hydrant, diagonal rain streaks, creeping ground mist, and animated puddle ripples.',
   },
 ];
 
@@ -525,26 +536,50 @@ export const ENV_CAMERA_PRESETS: EnvCameraPreset[] = [
   {
     id: 'birds-eye',
     label: "Bird's-Eye",
-    position: [4.8, 12.5, -13.5],
-    target: [-0.8, 0.0, 2.5],
+    position: [2.4, 16.8, -18.5],
+    target: [-1.0, 2.2, 2.0],
   },
   {
     id: 'street-corridor',
     label: 'Street Walk',
-    position: [1.6, 1.75, -10.2],
-    target: [-2.2, 0.55, 3.8],
+    position: [1.5, 1.75, -10.8],
+    target: [-1.8, 2.2, 4.5],
+  },
+  {
+    id: 'stoops-walk',
+    label: 'Stoop Scale',
+    position: [-1.35, 1.85, -3.2],
+    target: [-5.65, 1.45, 1.1],
+  },
+  {
+    id: 'facade-skyline',
+    label: 'Facade Skyline',
+    position: [2.6, 5.2, -15.5],
+    target: [-3.2, 6.2, 4.0],
   },
   {
     id: 'worms-eye',
     label: "Worm's-Eye Curb",
-    position: [-1.75, 0.24, -4.4],
-    target: [-4.2, 0.4, 3.2],
+    position: [-1.75, 0.28, -4.4],
+    target: [-4.8, 2.1, 3.2],
   },
   {
     id: 'subway-cutout',
     label: 'Cutout & Curb',
-    position: [-0.8, 2.8, -1.8],
-    target: [-4.6, 0.25, 5.0],
+    position: [-1.6, 2.25, -0.4],
+    target: [-4.75, 1.05, 5.2],
+  },
+  {
+    id: 'stairwell-abyss',
+    label: 'Stairwell Abyss',
+    position: [-4.75, 1.52, 2.55],
+    target: [-4.75, -1.55, 8.2],
+  },
+  {
+    id: 'under-canopy',
+    label: 'Under-Canopy Up',
+    position: [-4.75, -1.58, 7.65],
+    target: [-4.75, 1.15, 2.35],
   },
 ];
 

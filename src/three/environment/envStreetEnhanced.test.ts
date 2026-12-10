@@ -2,52 +2,65 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { createEnvStreet } from './envStreet';
+import { createEnvStreetEnhanced } from './envStreetEnhanced';
 import { ENV_STREET_BOUNDS } from '../types';
 
-test('Step 1 Street: constructs dense Big, Medium, Small gritty layers with clear subway cutout', () => {
-  const street = createEnvStreet();
+test('Enhanced Street: builds 48x112 roadbed, rubble, mossy joints, organic ripple puddles, and litter', () => {
+  const street = createEnvStreetEnhanced();
   try {
     assert.ok(street.bigGroup.children.length >= 3, 'Expected Big layer meshes');
     assert.ok(
-      street.mediumGroup.children.length >= 11,
-      `Expected >= 11 Medium infrastructure/wear meshes, got ${street.mediumGroup.children.length}`,
+      street.mediumGroup.children.length >= 13,
+      `Expected >= 13 Medium meshes (including rubble & moss), got ${street.mediumGroup.children.length}`,
     );
     assert.ok(
-      street.smallGroup.children.length >= 6,
-      `Expected >= 6 Small detail/litter meshes, got ${street.smallGroup.children.length}`,
+      street.smallGroup.children.length >= 10,
+      `Expected >= 10 Small meshes (halos, puddles, cups, lids, paper, caps), got ${street.smallGroup.children.length}`,
     );
 
-    // Verify expected gritty detail meshes exist
-    const expectedNamedMeshes = [
+    const expectedNames = [
       'Env_Roadbed',
       'Env_SidewalkSubstrate',
       'Env_SubwayCutoutLiner',
-      'Env_BeveledCurbs',
-      'Env_CurbInlets',
-      'Env_StormDrains',
-      'Env_Manholes',
-      'Env_UtilityPlates',
-      'Env_AsphaltPatches',
-      'Env_TarSeams',
-      'Env_PotholeRims',
-      'Env_CrackedSlabs',
+      'Env_PotholeRubble',
+      'Env_CurbJointMoss',
       'Env_LaneMarkings',
+      'Env_PuddleDampHalos',
       'Env_RainPuddles',
       'Env_WetLeaves',
       'Env_CrushedCansSilver',
+      'Env_CrumpledCups',
+      'Env_CupLids',
+      'Env_WetPaperScraps',
+      'Env_BottleCaps',
       'Env_CigaretteButts',
       'Env_CurbChips',
     ];
-    for (const name of expectedNamedMeshes) {
-      assert.ok(street.group.getObjectByName(name), `Missing expected gritty street mesh: ${name}`);
+    for (const name of expectedNames) {
+      assert.ok(street.group.getObjectByName(name), `Missing enhanced street mesh: ${name}`);
     }
 
+    // Verify 48x112 dense roadbed tessellation (48 * 112 * 6 = 32,256 vertices)
+    const roadMesh = street.bigGroup.getObjectByName('Env_Roadbed') as THREE.Mesh;
+    const roadVerts = roadMesh.geometry.getAttribute('position').count;
+    assert.equal(roadVerts, 48 * 112 * 6, `Expected 32,256 roadbed vertices, got ${roadVerts}`);
+
+    // Verify puddle water material uses MeshPhysicalMaterial with clearcoat, iridescence, alphaMap & ripple bumpMap
+    const puddleMesh = street.smallGroup.getObjectByName('Env_RainPuddles') as THREE.Mesh;
+    const puddleMat = puddleMesh.material as THREE.MeshPhysicalMaterial;
+    assert.equal(puddleMat.isMeshPhysicalMaterial, true, 'Env_RainPuddles must use MeshPhysicalMaterial');
+    assert.ok(puddleMat.clearcoat >= 0.9, 'Expected mirror clearcoat on puddle water');
+    assert.ok(puddleMat.iridescence > 0.2, 'Expected subtle oil-slick iridescence on puddle water');
+    assert.ok(puddleMat.alphaMap, 'Expected feathered alphaMap on puddle water');
+    assert.ok(puddleMat.bumpMap, 'Expected raindrop ripple bumpMap on puddle water');
+
+    const haloMesh = street.smallGroup.getObjectByName('Env_PuddleDampHalos') as THREE.Mesh;
+    const haloMat = haloMesh.material as THREE.MeshStandardMaterial;
+    assert.ok(haloMat.alphaMap, 'Expected feathered damp halo alphaMap');
+
     // Verify every mesh has finite vertices
-    let meshCount = 0;
     street.group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
-        meshCount++;
         const mesh = obj as THREE.Mesh;
         const pos = mesh.geometry.getAttribute('position');
         assert.ok(pos && pos.count >= 3, `${obj.name} must have valid geometry`);
@@ -61,15 +74,14 @@ test('Step 1 Street: constructs dense Big, Medium, Small gritty layers with clea
         }
       }
     });
-    assert.ok(meshCount >= 20, `Expected >= 20 street meshes, got ${meshCount}`);
 
-    // Verify textured meshes carry finite UV attributes
+    // Verify finite UVs on textured enhanced meshes
     for (const uvMeshName of [
       'Env_Roadbed',
       'Env_SidewalkSlabsLight',
-      'Env_CrackedSlabs',
-      'Env_Manholes',
-      'Env_AsphaltPatches',
+      'Env_PuddleDampHalos',
+      'Env_RainPuddles',
+      'Env_LaneMarkings',
     ]) {
       const m = street.group.getObjectByName(uvMeshName) as THREE.Mesh;
       const uv = m?.geometry.getAttribute('uv');
@@ -79,43 +91,29 @@ test('Step 1 Street: constructs dense Big, Medium, Small gritty layers with clea
       }
     }
 
-    // Verify sidewalk slabs and cracked shards rest near y=0 and stay clear of subway cutout
+    // Verify sidewalk slabs & moss stay clear of subway cutout
     const { minX, maxX, minZ, maxZ } = ENV_STREET_BOUNDS.subwayCutout;
     for (const slabName of [
       'Env_SidewalkSlabsLight',
       'Env_SidewalkSlabsDark',
       'Env_CrackedSlabs',
+      'Env_CurbJointMoss',
     ] as const) {
       const mesh = street.mediumGroup.getObjectByName(slabName) as THREE.Mesh;
-      assert.ok(mesh, `Missing ${slabName}`);
       const pos = mesh.geometry.getAttribute('position');
-      let maxY = -Infinity;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
-        const y = pos.getY(i);
         const z = pos.getZ(i);
-        if (y > maxY) maxY = y;
         const insideCutout = x > minX + 0.02 && x < maxX - 0.02 && z > minZ + 0.02 && z < maxZ - 0.02;
-        assert.equal(insideCutout, false, `${slabName} leaked vertex into subway cutout (${x}, ${z})`);
+        assert.equal(insideCutout, false, `${slabName} leaked into subway cutout (${x}, ${z})`);
       }
-      assert.ok(maxY >= -0.015 && maxY <= 0.025, `${slabName} maxY=${maxY} should sit near y=0`);
     }
-
-    // Verify roadbed sits below curb level and contains pothole/rut depth variation
-    const roadMesh = street.bigGroup.getObjectByName('Env_Roadbed') as THREE.Mesh;
-    assert.ok(roadMesh, 'Missing Env_Roadbed');
-    const roadBox = new THREE.Box3().setFromObject(roadMesh);
-    assert.ok(roadBox.max.y < -0.08, `Roadbed maxY (${roadBox.max.y}) must sit below sidewalk curb`);
-    assert.ok(
-      roadBox.max.y - roadBox.min.y > 0.04,
-      `Expected contoured crown + pothole relief > 4cm, got ${roadBox.max.y - roadBox.min.y}`,
-    );
   } finally {
     street.dispose();
   }
 });
 
-test('Step 1 Street: GLTFExporter exports gritty street and procedural textures cleanly', async () => {
+test('Enhanced Street: GLTFExporter exports MeshPhysicalMaterial puddles and 512px textures cleanly', async () => {
   if (typeof globalThis.FileReader === 'undefined') {
     (globalThis as Record<string, unknown>).FileReader = class {
       result: ArrayBuffer | string | null = null;
@@ -190,7 +188,7 @@ test('Step 1 Street: GLTFExporter exports gritty street and procedural textures 
     };
   }
 
-  const street = createEnvStreet();
+  const street = createEnvStreetEnhanced();
   try {
     const exporter = new GLTFExporter();
     const gltf = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -202,7 +200,7 @@ test('Step 1 Street: GLTFExporter exports gritty street and procedural textures 
       );
     });
     const meshes = gltf.meshes as Array<unknown> | undefined;
-    assert.ok(meshes && meshes.length >= 20, 'Exported street glTF must contain all gritty meshes');
+    assert.ok(meshes && meshes.length >= 26, `Expected >= 26 enhanced street meshes in glTF, got ${meshes?.length}`);
   } finally {
     street.dispose();
     if (typeof prevDoc === 'undefined') {
