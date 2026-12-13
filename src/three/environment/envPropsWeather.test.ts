@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import {
+  createCreepingMistSpecs,
   createEnvPropsWeather,
   createRainStreakSpecs,
   HYDRANT_SPEC,
@@ -75,7 +76,21 @@ test('Step 4 Props & Weather: renders sheltered diagonal rain, creeping mist, an
 
     assert.ok(rain instanceof THREE.InstancedMesh);
     assert.ok(rain.count >= 800);
-    assert.ok(mist.children.length >= 6);
+    assert.ok(mist.children.length >= 16);
+    assert.ok(
+      mist.children.some((c) => c.position.y >= 1.4 && c.position.z >= -2.5),
+      'Northern mist wall should include elevated cards above 1.4m to conceal Evan',
+    );
+    const subwayMist = createCreepingMistSpecs().filter(
+      (s) => s.baseZ >= 2.0 && s.baseX < -1.0,
+    );
+    assert.ok(subwayMist.length >= 2);
+    for (const sm of subwayMist) {
+      assert.ok(
+        sm.baseOpacityNight <= 0.1,
+        `Subway-area mist should remain subtle (<=0.10), got ${sm.baseOpacityNight}`,
+      );
+    }
     assert.ok(ripples instanceof THREE.InstancedMesh);
     assert.ok(ripples.count >= 20);
 

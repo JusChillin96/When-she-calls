@@ -12,10 +12,10 @@ import {
   buildStandaloneShotListHtml,
 } from './shotList';
 
-test('shot list sums to exactly 138 seconds (2:18) with contiguous timecodes', () => {
+test('shot list sums to exactly 137 seconds (2:17) with contiguous timecodes', () => {
   assert.equal(SHOTS.length, 20);
-  assert.equal(getTotalRuntimeSec(SHOTS), 138);
-  assert.equal(formatSecondsClock(138), '2:18');
+  assert.equal(getTotalRuntimeSec(SHOTS), 137);
+  assert.equal(formatSecondsClock(137), '2:17');
 
   let cursor = 0;
   for (const shot of SHOTS) {
@@ -23,7 +23,7 @@ test('shot list sums to exactly 138 seconds (2:18) with contiguous timecodes', (
     assert.equal(shot.endSec - shot.startSec, shot.durationSec);
     cursor = shot.endSec;
   }
-  assert.equal(cursor, 138);
+  assert.equal(cursor, 137);
 });
 
 test('approved storyboards (0a..11) live in accepted_shots and backup archive', () => {
@@ -53,21 +53,26 @@ test('filterShotsByAct returns exact subsets for each act', () => {
   assert.equal(filterShotsByAct(SHOTS, 'descent').length, 11);
 });
 
-test('getShotAtTime resolves boundaries cleanly across the 138s timeline', () => {
+test('getShotAtTime resolves boundaries cleanly across the 137s timeline', () => {
   assert.equal(getShotAtTime(SHOTS, 0)?.code, '0a');
-  assert.equal(getShotAtTime(SHOTS, 10)?.code, '0b');
-  assert.equal(getShotAtTime(SHOTS, 27)?.code, '1b');
-  assert.equal(getShotAtTime(SHOTS, 54)?.code, '03');
-  assert.equal(getShotAtTime(SHOTS, 84)?.code, '06');
-  assert.equal(getShotAtTime(SHOTS, 99)?.code, '8a');
-  assert.equal(getShotAtTime(SHOTS, 104)?.code, '8b');
-  assert.equal(getShotAtTime(SHOTS, 108)?.code, '8c');
-  assert.equal(getShotAtTime(SHOTS, 112)?.code, '9a');
-  assert.equal(getShotAtTime(SHOTS, 115)?.code, '9b');
-  assert.equal(getShotAtTime(SHOTS, 118)?.code, '9c');
-  assert.equal(getShotAtTime(SHOTS, 122)?.code, '9d');
-  assert.equal(getShotAtTime(SHOTS, 128)?.code, '10');
-  assert.equal(getShotAtTime(SHOTS, 134)?.code, '11');
+  assert.equal(getShotAtTime(SHOTS, 5.9)?.code, '0a');
+  assert.equal(getShotAtTime(SHOTS, 6)?.code, '0b');
+  assert.equal(getShotAtTime(SHOTS, 11.9)?.code, '0b');
+  assert.equal(getShotAtTime(SHOTS, 12)?.code, '1a');
+  assert.equal(getShotAtTime(SHOTS, 17.9)?.code, '1a');
+  assert.equal(getShotAtTime(SHOTS, 19)?.code, '1b');
+  assert.equal(getShotAtTime(SHOTS, 47)?.code, '03');
+  assert.equal(getShotAtTime(SHOTS, 77)?.code, '06');
+  assert.equal(getShotAtTime(SHOTS, 92)?.code, '8a');
+  assert.equal(getShotAtTime(SHOTS, 96)?.code, '8b');
+  assert.equal(getShotAtTime(SHOTS, 101)?.code, '8c');
+  assert.equal(getShotAtTime(SHOTS, 105)?.code, '9a');
+  assert.equal(getShotAtTime(SHOTS, 108)?.code, '9b');
+  assert.equal(getShotAtTime(SHOTS, 111)?.code, '9c');
+  assert.equal(getShotAtTime(SHOTS, 115)?.code, '9d');
+  assert.equal(getShotAtTime(SHOTS, 120)?.code, '10');
+  assert.equal(getShotAtTime(SHOTS, 127)?.code, '11');
+  assert.equal(getShotAtTime(SHOTS, 136.5)?.code, '11');
 });
 
 test('reference sheets and standalone HTML export include 24fps, DOF assets, and compare UI', () => {

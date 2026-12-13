@@ -1,4 +1,4 @@
-export type WorkspaceTab = 'bible' | 'character' | 'environment';
+export type WorkspaceTab = 'film' | 'character' | 'environment' | 'bible';
 
 export type EvanPartId =
   | 'assembled'
@@ -40,7 +40,23 @@ export interface EvanExpressionMeta {
   notes: string;
 }
 
-export type EvanPoseId = 'pockets' | 'walk' | 'flashlight-draw' | 'a-pose';
+export type EvanPoseId =
+  | 'pockets'
+  | 'pockets-walk'
+  | 'walk'
+  | 'backpack-reach'
+  | 'flashlight-pull'
+  | 'flashlight-draw'
+  | 'a-pose';
+
+export interface EvanPoseOverrides {
+  neckPitchOffset?: number;
+  lowerBodyPose?: 'pockets-walk' | 'walk' | 'stair-descent';
+  rightArmYawOffset?: number;
+  rightArmPitchOffset?: number;
+  flashlightAimDown?: number;
+}
+
 export type LightingPresetId = 'turnaround' | 'amber-street' | 'teal-subway';
 export type CameraAngleId = 'three-quarter' | 'front' | 'side' | 'back';
 
@@ -349,9 +365,24 @@ export const EVAN_POSES: PosePreset[] = [
     description: 'Weary forward neck posture with subtle slow breathing cadence.',
   },
   {
+    id: 'pockets-walk',
+    label: 'Pockets Walk',
+    description: 'Steady street stride with both hands buried inside the hoodie pocket.',
+  },
+  {
     id: 'walk',
     label: 'Street Walk',
     description: 'Rhythmic 24fps-feel stride bob and gentle head counter-sway.',
+  },
+  {
+    id: 'backpack-reach',
+    label: 'Backpack Pocket Reach',
+    description: 'Withdraws right hand from hoodie pocket and slips fingers into the open backpack side pocket.',
+  },
+  {
+    id: 'flashlight-pull',
+    label: 'Flashlight Pull',
+    description: 'Grips the stowed gunmetal flashlight inside the backpack pocket and draws it clear.',
   },
   {
     id: 'flashlight-draw',
