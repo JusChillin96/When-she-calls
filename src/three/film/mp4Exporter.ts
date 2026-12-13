@@ -8,6 +8,7 @@ import {
   DEFAULT_SCORE_MODE,
   type FilmScoreMode,
 } from '../../audio/synthwaveScoreTimeline';
+import { DEFAULT_CUT_VERSION, type FilmCutVersion } from '../../data/shotList';
 import { createFilmStageRuntime, type FilmStageRuntime } from './filmStageRuntime';
 import { getMaxBuiltEndSec } from './shotDirector';
 
@@ -17,7 +18,10 @@ export const EXPORT_FPS = 24;
 export const EXPORT_VIDEO_BITRATE = 18_000_000;
 export const EXPORT_FFMPEG_CRF = 18;
 export const EXPORT_FILENAME = 'subway-call-2520x1080-24fps.mp4';
+export const EXPORT_BEAT_TIMED_FILENAME = 'subway-call-beat-timed-2520x1080-24fps.mp4';
 export const EXPORT_FFMPEG_FILENAME = 'subway-call-2520x1080-24fps-crf18.mp4';
+export const EXPORT_BEAT_TIMED_FFMPEG_FILENAME =
+  'subway-call-beat-timed-2520x1080-24fps-crf18.mp4';
 
 const AUDIO_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 const PNG_BATCH_FRAME_COUNT = 8;
@@ -64,6 +68,7 @@ export interface Mp4ExportOptions {
   brightnessPct: number;
   audioVolume: number;
   scoreMode?: FilmScoreMode;
+  cutVersion?: FilmCutVersion;
   musicEnabled?: boolean;
   encoderMode?: Mp4EncoderMode;
   crf?: number;
@@ -555,9 +560,10 @@ function renderCompositeFrame(
   frameIdx: number,
   totalDurationSec: number,
   brightnessPct: number,
+  cutVersion: FilmCutVersion,
 ) {
   const timeSec = Math.min(totalDurationSec, frameIdx / EXPORT_FPS);
-  const ev = stageRuntime.applyAndRender(timeSec, brightnessPct);
+  const ev = stageRuntime.applyAndRender(timeSec, brightnessPct, cutVersion);
 
   compositeCtx.setTransform(1, 0, 0, 1, 0, 0);
   compositeCtx.fillStyle = '#000000';
@@ -622,6 +628,7 @@ async function exportFilmViaFfmpegCrf({
   brightnessPct,
   audioVolume,
   scoreMode,
+  cutVersion,
   musicEnabled,
   crf = EXPORT_FFMPEG_CRF,
   signal,
@@ -629,8 +636,13 @@ async function exportFilmViaFfmpegCrf({
 }: Mp4ExportOptions): Promise<Mp4ExportResult> {
   const resolvedScoreMode: FilmScoreMode =
     scoreMode ?? (musicEnabled === false ? 'off' : DEFAULT_SCORE_MODE);
+  const resolvedCutVersion: FilmCutVersion = cutVersion ?? DEFAULT_CUT_VERSION;
+  const targetFilename =
+    resolvedCutVersion === 'beat-timed'
+      ? EXPORT_BEAT_TIMED_FFMPEG_FILENAME
+      : EXPORT_FFMPEG_FILENAME;
   const startPerf = performance.now();
-  const totalDurationSec = getMaxBuiltEndSec();
+  const totalDurationSec = getMaxBuiltEndSec(resolvedCutVersion);
   const totalFrames = computeExportFrameCount(totalDurationSec, EXPORT_FPS);
 
   const checkAbort = () => {
@@ -662,6 +674,7 @@ async function exportFilmViaFfmpegCrf({
       fps: EXPORT_FPS,
       crf,
       hasAudio: true,
+      filename: targetFilename,
     }),
     signal,
   });
@@ -693,6 +706,7 @@ async function exportFilmViaFfmpegCrf({
       volume: audioVolume > 0.02 ? audioVolume : 0.78,
       sampleRate: OFFLINE_AUDIO_SAMPLE_RATE,
       scoreMode: resolvedScoreMode,
+      cutVersion: resolvedCutVersion,
       signal,
       onProgress: (fraction) => {
         onProgress?.({
@@ -789,6 +803,7 @@ async function exportFilmViaFfmpegCrf({
           frameIdx,
           totalDurationSec,
           brightnessPct,
+          resolvedCutVersion,
         );
 
         const pngBlob = await canvasToPngBlob(compositeCanvas);
@@ -865,7 +880,7 @@ async function exportFilmViaFfmpegCrf({
         blob: null,
         serverJobId: jobId,
         serverDownloadUrl: `/api/export/mp4/${encodeURIComponent(jobId)}/download`,
-        filename: summary.filename || EXPORT_FFMPEG_FILENAME,
+        filename: summary.filename || targetFilename,
         sizeBytes: summary.sizeBytes,
         width: EXPORT_WIDTH,
         height: EXPORT_HEIGHT,
@@ -878,7 +893,7 @@ async function exportFilmViaFfmpegCrf({
         elapsedMs: performance.now() - startPerf,
       };
     } finally {
-      await pendingUpload?.catch(() => {});
+      await (pendingUpload as Promise<void> | null)?.catch(() => {});
       disposeExportStageSurfaces(stageRuntime, renderer);
     }
   } finally {
@@ -892,14 +907,18 @@ async function exportFilmViaWebCodecs({
   brightnessPct,
   audioVolume,
   scoreMode,
+  cutVersion,
   musicEnabled,
   signal,
   onProgress,
 }: Mp4ExportOptions): Promise<Mp4ExportResult> {
   const resolvedScoreMode: FilmScoreMode =
     scoreMode ?? (musicEnabled === false ? 'off' : DEFAULT_SCORE_MODE);
+  const resolvedCutVersion: FilmCutVersion = cutVersion ?? DEFAULT_CUT_VERSION;
+  const targetFilename =
+    resolvedCutVersion === 'beat-timed' ? EXPORT_BEAT_TIMED_FILENAME : EXPORT_FILENAME;
   const startPerf = performance.now();
-  const totalDurationSec = getMaxBuiltEndSec();
+  const totalDurationSec = getMaxBuiltEndSec(resolvedCutVersion);
   const totalFrames = computeExportFrameCount(totalDurationSec, EXPORT_FPS);
 
   const checkAbort = () => {
@@ -950,6 +969,7 @@ async function exportFilmViaWebCodecs({
       volume: audioVolume > 0.02 ? audioVolume : 0.78,
       sampleRate: OFFLINE_AUDIO_SAMPLE_RATE,
       scoreMode: resolvedScoreMode,
+      cutVersion: resolvedCutVersion,
       signal,
       onProgress: (fraction) => {
         onProgress?.({
@@ -1041,6 +1061,7 @@ async function exportFilmViaWebCodecs({
         frameIdx,
         totalDurationSec,
         brightnessPct,
+        resolvedCutVersion,
       );
 
       const timestamp = computeFrameTimestampUs(frameIdx, EXPORT_FPS);
@@ -1099,7 +1120,7 @@ async function exportFilmViaWebCodecs({
     return {
       encoderMode: 'webcodecs-vbr',
       blob,
-      filename: EXPORT_FILENAME,
+      filename: targetFilename,
       sizeBytes: blob.size,
       width: EXPORT_WIDTH,
       height: EXPORT_HEIGHT,

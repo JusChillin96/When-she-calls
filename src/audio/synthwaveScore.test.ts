@@ -3,10 +3,12 @@ import test from 'node:test';
 import { getAllTimelineAudioCues } from '../three/film/shotDirector';
 import {
   BAR_SEC,
+  BEAT_TIMED_FLASHLIGHT_SWITCH_TIME_SEC,
   computeMusicDuckMultiplierAtTime,
   DEFAULT_SCORE_MODE,
   evaluateMusicSectionAtTime,
   FLASHLIGHT_SWITCH_TIME_SEC,
+  getFlashlightSwitchTimeSec,
   getMusicEventsInRange,
   midiToHz,
   SCORE_BPM,
@@ -164,4 +166,47 @@ test('Music ducking lowers gain smoothly under calls and close footsteps', () =>
   assert.ok(duringFirstCall < 0.4, `Expected strong ducking during First Call, got ${duringFirstCall}`);
   assert.ok(duringNameCall < 0.3, `Expected deep ducking during Name Call, got ${duringNameCall}`);
   assert.ok(duringPuddleSplash < 0.8, `Expected transient ducking on puddle splash, got ${duringPuddleSplash}`);
+
+  // Sustained OST duck (~45%) from Evan's name call across Shots 07..9c until flashlight click
+  for (const t of [84.0, 92.0, 100.5, 108.0, 112.9]) {
+    const duck = computeMusicDuckMultiplierAtTime(t, 'original');
+    assert.ok(
+      duck >= 0.43 && duck <= 0.47,
+      `Expected sustained ~45% duck before flashlight click at t=${t}s, got ${duck}`,
+    );
+  }
+  const postClickOriginal = computeMusicDuckMultiplierAtTime(
+    FLASHLIGHT_SWITCH_TIME_SEC + 0.3,
+    'original',
+  );
+  assert.ok(
+    postClickOriginal > 0.95,
+    `Expected OST to release back to full gain after click, got ${postClickOriginal}`,
+  );
+});
+
+test('Beat-timed score switches cleanly at 112.5s downbeat and sustains ~45% duck until click', () => {
+  assert.equal(BEAT_TIMED_FLASHLIGHT_SWITCH_TIME_SEC, 112.5);
+  assert.equal(getFlashlightSwitchTimeSec('original'), 113.3);
+  assert.equal(getFlashlightSwitchTimeSec('beat-timed'), 112.5);
+
+  const beforeBeatClick = evaluateMusicSectionAtTime(112.49, 'dynamic', 'beat-timed');
+  const somberBefore = evaluateMusicSectionAtTime(112.49, 'somber-dark', 'beat-timed');
+  assert.deepEqual(beforeBeatClick, somberBefore);
+
+  const atBeatClick = evaluateMusicSectionAtTime(112.5, 'dynamic', 'beat-timed');
+  assert.ok(atBeatClick.filterCutoffHz >= 1900);
+  assert.ok(atBeatClick.drumIntensity >= 0.9);
+  assert.ok(atBeatClick.leadIntensity >= 0.9);
+
+  const beatDynamic = getMusicEventsInRange(0, 136.5, true, 'dynamic', 'beat-timed');
+  const preClick = beatDynamic.filter((e) => e.timeSec < 112.5);
+  const postClick = beatDynamic.filter((e) => e.timeSec >= 112.5);
+  assert.ok(preClick.length > 0 && preClick.every((e) => e.style === 'somber'));
+  assert.ok(postClick.length > 0 && postClick.every((e) => e.style === 'synthwave'));
+
+  // Exact beat-timed ducking hold until 112.5s flashlight click
+  assert.ok(Math.abs(computeMusicDuckMultiplierAtTime(95.0, 'beat-timed') - 0.45) < 0.02);
+  assert.ok(Math.abs(computeMusicDuckMultiplierAtTime(112.0, 'beat-timed') - 0.45) < 0.02);
+  assert.ok(computeMusicDuckMultiplierAtTime(112.8, 'beat-timed') > 0.95);
 });

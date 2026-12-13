@@ -1,8 +1,18 @@
+import { DEFAULT_CUT_VERSION, type FilmCutVersion } from '../data/shotList';
 import { getAllTimelineAudioCues } from '../three/film/shotDirector';
 
 export type FilmScoreMode = 'dynamic' | 'somber-dark' | 'synthwave' | 'off';
 export const DEFAULT_SCORE_MODE: FilmScoreMode = 'dynamic';
 export const FLASHLIGHT_SWITCH_TIME_SEC = 113.3;
+export const BEAT_TIMED_FLASHLIGHT_SWITCH_TIME_SEC = 112.5;
+
+export function getFlashlightSwitchTimeSec(
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+): number {
+  return cutVersion === 'beat-timed'
+    ? BEAT_TIMED_FLASHLIGHT_SWITCH_TIME_SEC
+    : FLASHLIGHT_SWITCH_TIME_SEC;
+}
 
 export const SCORE_BPM = 120;
 export const SIXTEENTH_SEC = 60 / SCORE_BPM / 4; // 0.125s at 120 BPM
@@ -266,6 +276,24 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * clamped;
 }
 
+function mapSectionTimeForCut(
+  t: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+): number {
+  if (cutVersion !== 'beat-timed') return t;
+  const clamped = Math.max(0, t);
+  if (clamped < 24.0) return clamped;
+  if (clamped < 61.5) return 24.0 + ((clamped - 24.0) / 37.5) * 38.0;
+  if (clamped < 69.0) return 62.0 + ((clamped - 61.5) / 7.5) * 8.0;
+  if (clamped < 81.0) return 70.0 + ((clamped - 69.0) / 12.0) * 12.0;
+  if (clamped < 90.0) return 82.0 + ((clamped - 81.0) / 9.0) * 8.0;
+  if (clamped < 103.5) return 90.0 + ((clamped - 90.0) / 13.5) * 14.0;
+  if (clamped < 112.5) return 104.0 + ((clamped - 103.5) / 9.0) * 9.0;
+  if (clamped < 116.5) return 113.0 + ((clamped - 112.5) / 4.0) * 4.0;
+  if (clamped < 124.5) return 117.0 + ((clamped - 116.5) / 8.0) * 8.0;
+  return 125.0 + ((clamped - 124.5) / 12.0) * 12.0;
+}
+
 function getHarmonyForBar(
   barIndex: number,
   timeSec: number,
@@ -288,8 +316,11 @@ function getHarmonyForBar(
   return cycle[((barIndex % cycle.length) + cycle.length) % cycle.length];
 }
 
-function evaluateSomberDarkSectionAtTime(t: number): MusicSectionEval {
-  const barIndex = Math.floor(t / SOMBER_BAR_SEC);
+function evaluateSomberDarkSectionAtTime(
+  t: number,
+  rawTimeSec = t,
+): MusicSectionEval {
+  const barIndex = Math.floor(rawTimeSec / SOMBER_BAR_SEC);
   const harmony = getHarmonyForBar(barIndex, t, 'somber-dark');
   const padChordHz: [number, number, number] = [
     midiToHz(harmony.padNotesMidi[0]),
@@ -529,8 +560,11 @@ function evaluateSomberDarkSectionAtTime(t: number): MusicSectionEval {
 export function evaluateMusicSectionAtTime(
   timeSec: number,
   mode: FilmScoreMode = 'synthwave',
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): MusicSectionEval {
-  const t = Math.max(0, timeSec);
+  const rawT = Math.max(0, timeSec);
+  const t = mapSectionTimeForCut(rawT, cutVersion);
+  const switchTime = getFlashlightSwitchTimeSec(cutVersion);
   if (mode === 'off') {
     const harmony = getHarmonyForBar(0, t, 'synthwave');
     return {
@@ -548,14 +582,14 @@ export function evaluateMusicSectionAtTime(
       ],
     };
   }
-  if (mode === 'somber-dark' || (mode === 'dynamic' && t < FLASHLIGHT_SWITCH_TIME_SEC)) {
-    return evaluateSomberDarkSectionAtTime(t);
+  if (mode === 'somber-dark' || (mode === 'dynamic' && rawT < switchTime)) {
+    return evaluateSomberDarkSectionAtTime(t, rawT);
   }
 
   const barIndex =
     mode === 'dynamic'
-      ? Math.max(0, Math.floor((t - FLASHLIGHT_SWITCH_TIME_SEC) / BAR_SEC))
-      : Math.floor(t / BAR_SEC);
+      ? Math.max(0, Math.floor((rawT - switchTime) / BAR_SEC))
+      : Math.floor(rawT / BAR_SEC);
   const harmony = getHarmonyForBar(barIndex, t, 'synthwave');
   const padChordHz: [number, number, number] = [
     midiToHz(harmony.padNotesMidi[0]),
@@ -854,31 +888,34 @@ function getSomberDarkEventsInRange(
   clampedEnd: number,
   includeStartAtZero: boolean,
   maxTimeExclusive?: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): SynthwaveScoreEvent[] {
   const firstStep = includeStartAtZero && clampedStart === 0
     ? 0
     : Math.floor(clampedStart / SOMBER_SIXTEENTH_SEC) + 1;
   const lastStep = Math.floor(clampedEnd / SOMBER_SIXTEENTH_SEC);
+  const hardCutoff = cutVersion === 'beat-timed' ? 136.3 : 136.8;
 
   const out: SynthwaveScoreEvent[] = [];
 
   for (let step = firstStep; step <= lastStep; step++) {
     const t = Number((step * SOMBER_SIXTEENTH_SEC).toFixed(6));
-    if (t >= 136.8) break;
+    if (t >= hardCutoff) break;
     if (maxTimeExclusive !== undefined && t >= maxTimeExclusive) break;
     if (!includeStartAtZero && t <= clampedStart) continue;
     if (includeStartAtZero && clampedStart > 0 && t <= clampedStart) continue;
     if (t > clampedEnd) continue;
 
-    const section = evaluateSomberDarkSectionAtTime(t);
+    const sectionT = mapSectionTimeForCut(t, cutVersion);
+    const section = evaluateSomberDarkSectionAtTime(sectionT, t);
     if (section.sectionGain <= 0.01) continue;
 
     const barIndex = Math.floor(step / 16);
     const stepInBar = step % 16; // 0..15
     const stepInPhrase = step % 128; // 8 bars (24.0s)
-    const harmony = getHarmonyForBar(barIndex, t, 'somber-dark');
-    const inThresholdPause = t >= 104.0 && t < 113.0;
-    const inClimax = t >= 82.0 && t < 104.0;
+    const harmony = getHarmonyForBar(barIndex, sectionT, 'somber-dark');
+    const inThresholdPause = sectionT >= 104.0 && sectionT < 113.0;
+    const inClimax = sectionT >= 82.0 && sectionT < 104.0;
 
     // 1. Muted Heartbeat Kick & Soft Dark Rim (zero harsh hats)
     if (section.drumIntensity > 0.05) {
@@ -981,6 +1018,7 @@ function getSynthwaveEventsOnGrid(
   includeStartAtZero: boolean,
   anchorSec: number,
   evalMode: 'dynamic' | 'synthwave',
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): SynthwaveScoreEvent[] {
   if (clampedEnd < anchorSec) return [];
 
@@ -992,12 +1030,13 @@ function getSynthwaveEventsOnGrid(
       ? 0
       : Math.floor(relStart / SIXTEENTH_SEC) + 1;
   const lastStep = Math.floor((relEnd + 1e-9) / SIXTEENTH_SEC);
+  const hardCutoff = cutVersion === 'beat-timed' ? 136.3 : 136.8;
 
   const out: SynthwaveScoreEvent[] = [];
 
   for (let step = Math.max(0, firstStep); step <= lastStep; step++) {
     const t = Number((anchorSec + step * SIXTEENTH_SEC).toFixed(6));
-    if (t >= 136.8) break;
+    if (t >= hardCutoff) break;
     if (anchorSec === 0) {
       if (!includeStartAtZero && t <= clampedStart) continue;
       if (includeStartAtZero && clampedStart > 0 && t <= clampedStart) continue;
@@ -1007,14 +1046,15 @@ function getSynthwaveEventsOnGrid(
     }
     if (t > clampedEnd) continue;
 
-    const section = evaluateMusicSectionAtTime(t, evalMode);
+    const sectionT = mapSectionTimeForCut(t, cutVersion);
+    const section = evaluateMusicSectionAtTime(t, evalMode, cutVersion);
     if (section.sectionGain <= 0.01) continue;
 
     const barIndex = Math.floor(step / 16);
     const stepInBar = step % 16; // 0..15
     const stepInPhrase = step % 128; // 8 bars
-    const harmony = getHarmonyForBar(barIndex, t, 'synthwave');
-    const inHalfTime = t >= 104.0 && t < 113.0;
+    const harmony = getHarmonyForBar(barIndex, sectionT, 'synthwave');
+    const inHalfTime = sectionT >= 104.0 && sectionT < 113.0;
 
     // 1. Synthwave Drums (4-on-floor kick, gated snare on 2 & 4, 16th crisp hats)
     if (section.drumIntensity > 0.05) {
@@ -1135,36 +1175,41 @@ export function getMusicEventsInRange(
   endSec: number,
   includeStartAtZero = false,
   mode: FilmScoreMode = 'synthwave',
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): SynthwaveScoreEvent[] {
   if (mode === 'off' || endSec < 0 || endSec < startSec) return [];
   const clampedStart = Math.max(0, startSec);
-  const clampedEnd = Math.min(137.0, endSec);
+  const maxEnd = cutVersion === 'beat-timed' ? 136.5 : 137.0;
+  const clampedEnd = Math.min(maxEnd, endSec);
   if (clampedEnd <= clampedStart && !(includeStartAtZero && clampedStart === 0)) {
     return [];
   }
 
   if (mode === 'somber-dark') {
-    return getSomberDarkEventsInRange(clampedStart, clampedEnd, includeStartAtZero);
+    return getSomberDarkEventsInRange(clampedStart, clampedEnd, includeStartAtZero, undefined, cutVersion);
   }
 
   if (mode === 'dynamic') {
+    const switchTime = getFlashlightSwitchTimeSec(cutVersion);
     const somberPart =
-      clampedStart < FLASHLIGHT_SWITCH_TIME_SEC
+      clampedStart < switchTime
         ? getSomberDarkEventsInRange(
             clampedStart,
-            Math.min(clampedEnd, FLASHLIGHT_SWITCH_TIME_SEC),
+            Math.min(clampedEnd, switchTime),
             includeStartAtZero,
-            FLASHLIGHT_SWITCH_TIME_SEC,
+            switchTime,
+            cutVersion,
           )
         : [];
     const synthPart =
-      clampedEnd >= FLASHLIGHT_SWITCH_TIME_SEC
+      clampedEnd >= switchTime
         ? getSynthwaveEventsOnGrid(
             clampedStart,
             clampedEnd,
             includeStartAtZero,
-            FLASHLIGHT_SWITCH_TIME_SEC,
+            switchTime,
             'dynamic',
+            cutVersion,
           )
         : [];
     return somberPart.length === 0
@@ -1174,7 +1219,7 @@ export function getMusicEventsInRange(
         : [...somberPart, ...synthPart];
   }
 
-  return getSynthwaveEventsOnGrid(clampedStart, clampedEnd, includeStartAtZero, 0, 'synthwave');
+  return getSynthwaveEventsOnGrid(clampedStart, clampedEnd, includeStartAtZero, 0, 'synthwave', cutVersion);
 }
 
 interface DuckEnvelope {
@@ -1185,12 +1230,15 @@ interface DuckEnvelope {
   releaseSec: number;
 }
 
-let cachedDuckEnvelopes: DuckEnvelope[] | null = null;
+const cachedDuckEnvelopes: Partial<Record<FilmCutVersion, DuckEnvelope[]>> = {};
 
-function getDuckEnvelopes(): DuckEnvelope[] {
-  if (cachedDuckEnvelopes) return cachedDuckEnvelopes;
-  const { footsteps, events } = getAllTimelineAudioCues();
+function getDuckEnvelopes(cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION): DuckEnvelope[] {
+  const existing = cachedDuckEnvelopes[cutVersion];
+  if (existing) return existing;
+  const { footsteps, events } = getAllTimelineAudioCues(cutVersion);
   const envs: DuckEnvelope[] = [];
+  let secondCallTimeSec: number | null = null;
+  let flashlightClickTimeSec: number | null = null;
 
   for (const ev of events) {
     if (ev.kind === 'first-call') {
@@ -1202,6 +1250,7 @@ function getDuckEnvelopes(): DuckEnvelope[] {
         releaseSec: 0.85,
       });
     } else if (ev.kind === 'second-call') {
+      secondCallTimeSec = ev.globalTimeSec;
       envs.push({
         startSec: Math.max(0, ev.globalTimeSec - 0.08),
         peakDip: 0.22,
@@ -1218,6 +1267,7 @@ function getDuckEnvelopes(): DuckEnvelope[] {
         releaseSec: 0.65,
       });
     } else if (ev.kind === 'flashlight-click') {
+      flashlightClickTimeSec = ev.globalTimeSec;
       envs.push({
         startSec: Math.max(0, ev.globalTimeSec - 0.02),
         peakDip: 0.62,
@@ -1234,6 +1284,24 @@ function getDuckEnvelopes(): DuckEnvelope[] {
         releaseSec: 0.28,
       });
     }
+  }
+
+  // Sustained OST tension duck (~45% level) from Evan's name call until the Shot 9d flashlight click
+  if (
+    secondCallTimeSec !== null &&
+    flashlightClickTimeSec !== null &&
+    flashlightClickTimeSec > secondCallTimeSec
+  ) {
+    const sustainStart = Math.max(0, secondCallTimeSec - 0.08);
+    const attackSec = 0.14;
+    const holdSec = Math.max(0.2, flashlightClickTimeSec - sustainStart - attackSec);
+    envs.push({
+      startSec: sustainStart,
+      peakDip: 0.45,
+      attackSec,
+      holdSec,
+      releaseSec: 0.22,
+    });
   }
 
   for (const step of footsteps) {
@@ -1264,16 +1332,20 @@ function getDuckEnvelopes(): DuckEnvelope[] {
     }
   }
 
-  cachedDuckEnvelopes = envs;
+  cachedDuckEnvelopes[cutVersion] = envs;
   return envs;
 }
 
 /**
  * Computes the deterministic ducking gain multiplier [0.22..1.0] at a given global film time
- * so whispered calls, breaths, and wet footsteps cut cleanly through the synthwave score.
+ * so whispered calls, breaths, and wet footsteps cut cleanly through the synthwave score,
+ * holding a ~45% OST level from Evan's name call until the Shot 9d flashlight click.
  */
-export function computeMusicDuckMultiplierAtTime(timeSec: number): number {
-  const envs = getDuckEnvelopes();
+export function computeMusicDuckMultiplierAtTime(
+  timeSec: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+): number {
+  const envs = getDuckEnvelopes(cutVersion);
   let multiplier = 1.0;
 
   for (const env of envs) {

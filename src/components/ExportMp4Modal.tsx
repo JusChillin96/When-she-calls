@@ -16,7 +16,11 @@ import {
 } from '../three/film/mp4Exporter';
 import { DEFAULT_SCORE_MODE, type FilmScoreMode } from '../audio/synthwaveScoreTimeline';
 import { getMaxBuiltEndSec } from '../three/film/shotDirector';
-import { formatSecondsClock } from '../data/shotList';
+import {
+  DEFAULT_CUT_VERSION,
+  type FilmCutVersion,
+  formatSecondsClock,
+} from '../data/shotList';
 
 export interface ExportMp4ModalProps {
   open: boolean;
@@ -24,6 +28,7 @@ export interface ExportMp4ModalProps {
   audioVolume: number;
   isMuted: boolean;
   scoreMode?: FilmScoreMode;
+  cutVersion?: FilmCutVersion;
   onClose: () => void;
 }
 
@@ -63,11 +68,13 @@ export function ExportMp4Modal({
   audioVolume,
   isMuted,
   scoreMode = DEFAULT_SCORE_MODE,
+  cutVersion = DEFAULT_CUT_VERSION,
   onClose,
 }: ExportMp4ModalProps) {
   const [status, setStatus] = useState<ModalStatus>('checking');
   const [capability, setCapability] = useState<Mp4CapabilityCheck | null>(null);
   const [encoderMode, setEncoderMode] = useState<Mp4EncoderMode>('ffmpeg-crf');
+  const [selectedCutVersion, setSelectedCutVersion] = useState<FilmCutVersion>(cutVersion);
   const [progress, setProgress] = useState<Mp4ExportProgress | null>(null);
   const [result, setResult] = useState<Mp4ExportResult | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
@@ -78,9 +85,12 @@ export function ExportMp4Modal({
   const objectUrlRef = useRef<string | null>(null);
   const serverJobIdRef = useRef<string | null>(null);
 
-  const totalDurationSec = getMaxBuiltEndSec();
+  const totalDurationSec = getMaxBuiltEndSec(selectedCutVersion);
   const totalFrames = computeExportFrameCount(totalDurationSec, EXPORT_FPS);
   const effectiveAudioVolume = isMuted || audioVolume <= 0.02 ? 0.78 : audioVolume;
+  const formattedTotalDuration = Number.isInteger(totalDurationSec)
+    ? formatSecondsClock(totalDurationSec)
+    : formatTimecodeTenths(totalDurationSec);
 
   const cleanupExportArtifacts = () => {
     if (objectUrlRef.current) {
@@ -98,6 +108,7 @@ export function ExportMp4Modal({
     if (!open) return;
 
     let cancelled = false;
+    setSelectedCutVersion(cutVersion);
     setCancelledNotice(false);
     setErrorMsg(null);
     setProgress(null);
@@ -174,6 +185,7 @@ export function ExportMp4Modal({
         brightnessPct,
         audioVolume: effectiveAudioVolume,
         scoreMode,
+        cutVersion: selectedCutVersion,
         encoderMode,
         crf: EXPORT_FFMPEG_CRF,
         signal: controller.signal,
@@ -258,7 +270,7 @@ export function ExportMp4Modal({
             </h2>
             <p className="mt-1 font-mono tabular-nums text-xs text-zinc-400">
               {EXPORT_WIDTH}×{EXPORT_HEIGHT} <span aria-hidden="true">·</span> {EXPORT_FPS} fps{' '}
-              <span aria-hidden="true">·</span> {formatSecondsClock(totalDurationSec)}{' '}
+              <span aria-hidden="true">·</span> {formattedTotalDuration}{' '}
               <span aria-hidden="true">·</span> {activeVideoLabel}
               {activeAudioLabel ? ` / ${activeAudioLabel}` : ''}
             </p>
@@ -273,9 +285,46 @@ export function ExportMp4Modal({
           </button>
         </div>
 
-        {/* Encoder Mode Selector */}
+        {/* Cut Version Selector */}
         {capability?.supported && (status === 'ready' || status === 'error') && (
           <div className="mt-4">
+            <div className="mb-1.5 text-[11px] font-medium text-zinc-400">Film Edit Version</div>
+            <div
+              role="group"
+              aria-label="Export cut version"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-[#050505] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedCutVersion('original')}
+                aria-pressed={selectedCutVersion === 'original'}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedCutVersion === 'original'
+                    ? 'bg-[#2dd4bf] text-[#050505]'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                Original Cut (2:17)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedCutVersion('beat-timed')}
+                aria-pressed={selectedCutVersion === 'beat-timed'}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedCutVersion === 'beat-timed'
+                    ? 'bg-[#2dd4bf] text-[#050505]'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                Beat-Timed Cut (2:16.5)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Encoder Mode Selector */}
+        {capability?.supported && (status === 'ready' || status === 'error') && (
+          <div className="mt-3">
             <div className="mb-1.5 text-[11px] font-medium text-zinc-400">H.264 Encoder</div>
             <div
               role="group"
@@ -374,8 +423,8 @@ export function ExportMp4Modal({
           <div className="mt-5 space-y-2 text-xs text-zinc-400 leading-relaxed">
             <p>
               {encoderMode === 'ffmpeg-crf'
-                ? `Streams lossless 2520×1080 PNG frames with error-diffused BT.709 conversion into x264 CRF ${EXPORT_FFMPEG_CRF} (dark-scene adaptive quantization) to prevent night shadow banding, muxed with the ${formatSecondsClock(totalDurationSec)} stereo soundtrack.`
-                : `Renders every frame offline at native 21:9 (${EXPORT_WIDTH}×${EXPORT_HEIGHT}) with zero dropped frames and bakes in the full ${formatSecondsClock(totalDurationSec)} stereo soundtrack.`}
+                ? `Streams lossless 2520×1080 PNG frames with subtle 180° cinema motion blur and error-diffused BT.709 conversion into x264 CRF ${EXPORT_FFMPEG_CRF} (dark-scene adaptive quantization), muxed with the ${formattedTotalDuration} stereo soundtrack.`
+                : `Renders every frame offline at native 21:9 (${EXPORT_WIDTH}×${EXPORT_HEIGHT}) with subtle 180° cinema motion blur and zero dropped frames, baking in the full ${formattedTotalDuration} stereo soundtrack.`}
             </p>
             {cancelledNotice && (
               <p className="text-amber-300">
@@ -436,7 +485,10 @@ export function ExportMp4Modal({
                 {progress.totalFrames.toLocaleString()}
               </span>
               <span>
-                {formatTimecodeTenths(progress.timeSec)} / {formatSecondsClock(progress.totalDurationSec)}
+                {formatTimecodeTenths(progress.timeSec)} /{' '}
+                {Number.isInteger(progress.totalDurationSec)
+                  ? formatSecondsClock(progress.totalDurationSec)
+                  : formatTimecodeTenths(progress.totalDurationSec)}
               </span>
               <span>
                 {etaMs !== null ? `~${formatDurationMs(etaMs)} left` : formatDurationMs(progress.elapsedMs)}

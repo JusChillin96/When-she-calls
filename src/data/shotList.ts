@@ -1,5 +1,7 @@
 export type ShotAct = 'all' | 'street' | 'first-call' | 'descent';
 export type DeckPass = 'original' | 'dof';
+export type FilmCutVersion = 'original' | 'beat-timed';
+export const DEFAULT_CUT_VERSION: FilmCutVersion = 'original';
 
 export interface ShotVariant {
   id: string;
@@ -637,6 +639,73 @@ export function filterShotsByAct(shots: ShotEntry[], act: ShotAct): ShotEntry[] 
     return shots;
   }
   return shots.filter((shot) => shot.act === act);
+}
+
+function formatCutEdgeClock(sec: number): string {
+  const whole = Math.floor(sec);
+  const frac = Math.round((sec - whole) * 10);
+  const base = formatSecondsClock(whole);
+  return frac > 0 ? `${base}.${frac}` : base;
+}
+
+const BEAT_TIMED_WINDOWS: Record<string, [number, number]> = {
+  '0a': [0, 6],
+  '0b': [6, 12],
+  '1a': [12, 18],
+  '1b': [18, 24],
+  '1c': [24, 30],
+  '02': [30, 42],
+  '03': [42, 51],
+  '04': [51, 61.5],
+  '05': [61.5, 69],
+  '06': [69, 81],
+  '07': [81, 90],
+  '8a': [90, 94.5],
+  '8b': [94.5, 99],
+  '8c': [99, 103.5],
+  '9a': [103.5, 106.5],
+  '9b': [106.5, 109.5],
+  '9c': [109.5, 112.5],
+  '9d': [112.5, 116.5],
+  '10': [116.5, 124.5],
+  '11': [124.5, 136.5],
+};
+
+export const BEAT_TIMED_SHOTS: ShotEntry[] = SHOTS.map((shot) => {
+  const win = BEAT_TIMED_WINDOWS[shot.code];
+  if (!win) return shot;
+  const [startSec, endSec] = win;
+  const durationSec = Number((endSec - startSec).toFixed(3));
+  return {
+    ...shot,
+    startSec,
+    endSec,
+    durationSec,
+    timecode: `${formatCutEdgeClock(startSec)} – ${formatCutEdgeClock(endSec)}`,
+  };
+});
+
+export function getShotsForCutVersion(cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION): ShotEntry[] {
+  return cutVersion === 'beat-timed' ? BEAT_TIMED_SHOTS : SHOTS;
+}
+
+export function mapTimeBetweenCutVersions(
+  timeSec: number,
+  fromCut: FilmCutVersion,
+  toCut: FilmCutVersion,
+): number {
+  if (fromCut === toCut) return timeSec;
+  const fromShots = getShotsForCutVersion(fromCut);
+  const toShots = getShotsForCutVersion(toCut);
+  const activeShot = getShotAtTime(fromShots, Math.max(0, timeSec));
+  if (!activeShot) return timeSec;
+  const targetShot = toShots.find((s) => s.code === activeShot.code);
+  if (!targetShot) return timeSec;
+  const progress = Math.max(
+    0,
+    Math.min(1, (timeSec - activeShot.startSec) / Math.max(0.001, activeShot.durationSec)),
+  );
+  return targetShot.startSec + progress * targetShot.durationSec;
 }
 
 export function getTotalRuntimeSec(shots: ShotEntry[]): number {

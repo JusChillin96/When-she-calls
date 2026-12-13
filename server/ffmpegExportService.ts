@@ -36,6 +36,7 @@ export interface StartExportJobParams {
   fps: number;
   crf?: number;
   hasAudio: boolean;
+  filename?: string;
 }
 
 interface ExportJob {
@@ -43,6 +44,7 @@ interface ExportJob {
   dirPath: string;
   audioPath: string;
   outputPath: string;
+  filename: string;
   width: number;
   height: number;
   fps: number;
@@ -324,16 +326,22 @@ export async function createExportJob(params: StartExportJobParams): Promise<{
     throw new Error('CRF quality must be between 12 and 28.');
   }
 
+  const rawFilename = typeof params.filename === 'string' ? path.basename(params.filename) : '';
+  const safeFilename = /^[a-zA-Z0-9._-]{1,120}\.mp4$/.test(rawFilename)
+    ? rawFilename
+    : DEFAULT_FFMPEG_FILENAME;
+
   const jobId = randomUUID();
   const dirPath = await fsp.mkdtemp(path.join(os.tmpdir(), `subway-call-mp4-${jobId}-`));
   const audioPath = path.join(dirPath, 'soundtrack.wav');
-  const outputPath = path.join(dirPath, DEFAULT_FFMPEG_FILENAME);
+  const outputPath = path.join(dirPath, safeFilename);
 
   const job: ExportJob = {
     id: jobId,
     dirPath,
     audioPath,
     outputPath,
+    filename: safeFilename,
     width,
     height,
     fps,
@@ -426,7 +434,7 @@ export async function finishExportJob(jobId: string): Promise<{
   }
 
   return {
-    filename: DEFAULT_FFMPEG_FILENAME,
+    filename: job.filename,
     sizeBytes: job.outputSizeBytes,
     framesReceived: job.framesReceived,
     videoCodecLabel: `FFmpeg x264 CRF ${job.crf}`,
@@ -451,6 +459,7 @@ export function createFfmpegExportRouter(): Router {
         fps: Number(body.fps ?? 24),
         crf: body.crf !== undefined ? Number(body.crf) : DEFAULT_X264_CRF,
         hasAudio: Boolean(body.hasAudio ?? true),
+        filename: typeof body.filename === 'string' ? body.filename : undefined,
       });
       res.json(started);
     } catch (err) {
@@ -513,7 +522,7 @@ export function createFfmpegExportRouter(): Router {
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="${DEFAULT_FFMPEG_FILENAME}"`,
+        `attachment; filename="${job.filename}"`,
       );
       res.setHeader('Content-Length', String(job.outputSizeBytes));
 

@@ -1,3 +1,4 @@
+import { DEFAULT_CUT_VERSION, type FilmCutVersion } from '../data/shotList';
 import {
   evaluateFilmAtTime,
   getAllTimelineAudioCues,
@@ -22,7 +23,7 @@ import {
   DEFAULT_SCORE_MODE,
   evaluateMusicSectionAtTime,
   type FilmScoreMode,
-  FLASHLIGHT_SWITCH_TIME_SEC,
+  getFlashlightSwitchTimeSec,
   getMusicEventsInRange,
 } from './synthwaveScoreTimeline';
 import { createSynthwaveBusRig, scheduleScoreEvent } from './synthwaveVoices';
@@ -41,12 +42,13 @@ export function buildAudioAutomationTimeline(
   durationSec: number,
   brightnessPct: number,
   stepSec = 0.05,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): OfflineAudioAutomationPoint[] {
   const sampleTimes = new Set<number>([0, durationSec]);
   for (let t = 0; t < durationSec; t += stepSec) {
     sampleTimes.add(Number(t.toFixed(4)));
   }
-  for (const shot of getBuiltShots()) {
+  for (const shot of getBuiltShots(cutVersion)) {
     if (shot.startSec > 0 && shot.startSec < durationSec) {
       sampleTimes.add(Math.max(0, shot.startSec - 0.001));
       sampleTimes.add(shot.startSec);
@@ -55,7 +57,7 @@ export function buildAudioAutomationTimeline(
 
   const sortedTimes = Array.from(sampleTimes).sort((a, b) => a - b);
   return sortedTimes.map((timeSec) => {
-    const ev = evaluateFilmAtTime(timeSec, { brightnessPct });
+    const ev = evaluateFilmAtTime(timeSec, { brightnessPct, cutVersion });
     return {
       timeSec,
       tunnelDroneGain: ev.audio.tunnelDroneGain,
@@ -72,6 +74,7 @@ export interface OfflineSoundtrackOptions {
   volume?: number;
   sampleRate?: number;
   scoreMode?: FilmScoreMode;
+  cutVersion?: FilmCutVersion;
   musicEnabled?: boolean;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
@@ -137,12 +140,14 @@ export async function renderOfflineFilmSoundtrack({
   volume = 0.85,
   sampleRate = OFFLINE_AUDIO_SAMPLE_RATE,
   scoreMode,
+  cutVersion = DEFAULT_CUT_VERSION,
   musicEnabled,
   signal,
   onProgress,
 }: OfflineSoundtrackOptions): Promise<AudioBuffer> {
   const resolvedScoreMode: FilmScoreMode =
     scoreMode ?? (musicEnabled === false ? 'off' : DEFAULT_SCORE_MODE);
+  const resolvedCutVersion: FilmCutVersion = cutVersion;
   if (typeof OfflineAudioContext === 'undefined') {
     throw new Error('OfflineAudioContext is not available in this browser.');
   }
@@ -280,7 +285,12 @@ export async function renderOfflineFilmSoundtrack({
   hum120.stop(durationSec);
 
   // 5. Sample-accurate timeline parameter automation
-  const automation = buildAudioAutomationTimeline(durationSec, brightnessPct, 0.05);
+  const automation = buildAudioAutomationTimeline(
+    durationSec,
+    brightnessPct,
+    0.05,
+    resolvedCutVersion,
+  );
   for (let i = 0; i < automation.length; i++) {
     const pt = automation[i];
     if (i === 0) {
@@ -297,23 +307,27 @@ export async function renderOfflineFilmSoundtrack({
   }
 
   // 6. Continuous score bus & timeline automation
+  const switchTime = getFlashlightSwitchTimeSec(resolvedCutVersion);
   const musicRig =
     resolvedScoreMode !== 'off' ? createSynthwaveBusRig(ctx, bedGain, 0, true) : null;
   if (musicRig) {
-    const baseAutoTimes = buildAudioAutomationTimeline(durationSec, brightnessPct, 0.025).map(
-      (pt) => pt.timeSec,
-    );
+    const baseAutoTimes = buildAudioAutomationTimeline(
+      durationSec,
+      brightnessPct,
+      0.025,
+      resolvedCutVersion,
+    ).map((pt) => pt.timeSec);
     const sampleTimeSet = new Set<number>(baseAutoTimes);
-    if (resolvedScoreMode === 'dynamic' && FLASHLIGHT_SWITCH_TIME_SEC < durationSec) {
-      sampleTimeSet.add(Number((FLASHLIGHT_SWITCH_TIME_SEC - 0.001).toFixed(4)));
-      sampleTimeSet.add(FLASHLIGHT_SWITCH_TIME_SEC);
+    if (resolvedScoreMode === 'dynamic' && switchTime < durationSec) {
+      sampleTimeSet.add(Number((switchTime - 0.001).toFixed(4)));
+      sampleTimeSet.add(switchTime);
     }
     const musicAutoTimes = Array.from(sampleTimeSet).sort((a, b) => a - b);
     const prevPadHz: [number, number, number] = [-1, -1, -1];
     for (let i = 0; i < musicAutoTimes.length; i++) {
       const t = musicAutoTimes[i];
-      const section = evaluateMusicSectionAtTime(t, resolvedScoreMode);
-      const duckMult = computeMusicDuckMultiplierAtTime(t);
+      const section = evaluateMusicSectionAtTime(t, resolvedScoreMode, resolvedCutVersion);
+      const duckMult = computeMusicDuckMultiplierAtTime(t, resolvedCutVersion);
       if (i === 0) {
         musicRig.sectionGain.gain.setValueAtTime(section.sectionGain, t);
         musicRig.filterNode.frequency.setValueAtTime(section.filterCutoffHz, t);
@@ -349,14 +363,14 @@ export async function renderOfflineFilmSoundtrack({
   const dropletBuckets: ScheduledDropletItem[][] = Array.from({ length: numChunks }, () => []);
   for (let t = 0.18; t < durationSec - 0.15; t += 0.24) {
     if (rand() > 0.55) continue;
-    const ev = evaluateFilmAtTime(t, { brightnessPct });
+    const ev = evaluateFilmAtTime(t, { brightnessPct, cutVersion: resolvedCutVersion });
     const exteriorFactor = Math.min(1, ev.audio.rainExteriorGain);
     if (exteriorFactor > 0.05) {
       dropletBuckets[getChunkIdx(t)].push({ timeSec: t, exteriorFactor });
     }
   }
 
-  const { footsteps, events } = getAllTimelineAudioCues();
+  const { footsteps, events } = getAllTimelineAudioCues(resolvedCutVersion);
   const footstepBuckets: typeof footsteps[] = Array.from({ length: numChunks }, () => []);
   for (const step of footsteps) {
     if (step.globalTimeSec < durationSec) {
@@ -373,7 +387,7 @@ export async function renderOfflineFilmSoundtrack({
 
   const scoreEvents =
     resolvedScoreMode !== 'off'
-      ? getMusicEventsInRange(0, durationSec, true, resolvedScoreMode)
+      ? getMusicEventsInRange(0, durationSec, true, resolvedScoreMode, resolvedCutVersion)
       : [];
   const scoreBuckets: typeof scoreEvents[] = Array.from({ length: numChunks }, () => []);
   for (const ev of scoreEvents) {
@@ -468,7 +482,11 @@ export async function renderOfflineFilmSoundtrack({
     if (musicRig && chunkScore.length > 0) {
       for (const ev of chunkScore) {
         const whenSec = Math.max(currentTimeSec, ev.timeSec);
-        const evSection = evaluateMusicSectionAtTime(ev.timeSec, resolvedScoreMode);
+        const evSection = evaluateMusicSectionAtTime(
+          ev.timeSec,
+          resolvedScoreMode,
+          resolvedCutVersion,
+        );
         const tailSec = Math.max(0.4, ev.durationSec + 0.3);
         scheduleWithCleanup(whenSec + tailSec, (tCtx) => {
           scheduleScoreEvent(

@@ -1,9 +1,10 @@
+import { DEFAULT_CUT_VERSION, type FilmCutVersion } from '../data/shotList';
 import {
   computeMusicDuckMultiplierAtTime,
   DEFAULT_SCORE_MODE,
   evaluateMusicSectionAtTime,
   type FilmScoreMode,
-  FLASHLIGHT_SWITCH_TIME_SEC,
+  getFlashlightSwitchTimeSec,
   getMusicEventsInRange,
 } from './synthwaveScoreTimeline';
 import {
@@ -42,6 +43,7 @@ export class FilmAudioEngine {
 
   private isMuted = false;
   private scoreMode: FilmScoreMode = DEFAULT_SCORE_MODE;
+  private cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION;
   private volume = 0.72;
   private isPlaying = false;
   private disposed = false;
@@ -299,6 +301,10 @@ export class FilmAudioEngine {
     this.musicRig.toggleGain.gain.linearRampToValueAtTime(mode === 'off' ? 0 : 1, now + 0.12);
   }
 
+  public setCutVersion(cutVersion: FilmCutVersion): void {
+    this.cutVersion = cutVersion;
+  }
+
   public setMusicEnabled(enabled: boolean): void {
     this.setScoreMode(enabled ? DEFAULT_SCORE_MODE : 'off');
   }
@@ -318,14 +324,15 @@ export class FilmAudioEngine {
     if (!ctx || !rig || !noiseBuf) return;
 
     const now = ctx.currentTime;
-    const section = evaluateMusicSectionAtTime(nextGlobalSec, this.scoreMode);
-    const duckMult = computeMusicDuckMultiplierAtTime(nextGlobalSec);
+    const section = evaluateMusicSectionAtTime(nextGlobalSec, this.scoreMode, this.cutVersion);
+    const duckMult = computeMusicDuckMultiplierAtTime(nextGlobalSec, this.cutVersion);
+    const switchTime = getFlashlightSwitchTimeSec(this.cutVersion);
 
     const isClickSnap =
       this.scoreMode === 'dynamic' &&
       !isJumpOrWrap &&
-      prevGlobalSec < FLASHLIGHT_SWITCH_TIME_SEC &&
-      nextGlobalSec >= FLASHLIGHT_SWITCH_TIME_SEC;
+      prevGlobalSec < switchTime &&
+      nextGlobalSec >= switchTime;
     const sectionTau = isClickSnap ? 0.012 : 0.045;
     const padGainTau = isClickSnap ? 0.018 : 0.08;
     const padFreqTau = isClickSnap ? 0.018 : 0.06;
@@ -354,6 +361,7 @@ export class FilmAudioEngine {
       nextGlobalSec,
       includeZero,
       this.scoreMode,
+      this.cutVersion,
     );
     for (const ev of events) {
       const offsetInFrame = Math.max(0, Math.min(0.12, ev.timeSec - Math.max(0, prevGlobalSec)));

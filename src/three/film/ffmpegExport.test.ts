@@ -121,6 +121,7 @@ test('FFmpeg x264 CRF pipeline configures CRF 18, aq-mode 3, BT.709 dithering, a
     fps: 24,
     crf: 18,
     hasAudio: true,
+    filename: '../subway-call-beat-timed-2520x1080-24fps-crf18.mp4',
   });
   assert.equal(crf, 18);
 
@@ -139,6 +140,7 @@ test('FFmpeg x264 CRF pipeline configures CRF 18, aq-mode 3, BT.709 dithering, a
 
     const finished = await finishExportJob(jobId);
     assert.equal(finished.framesReceived, 12);
+    assert.equal(finished.filename, 'subway-call-beat-timed-2520x1080-24fps-crf18.mp4');
     assert.equal(finished.videoCodecLabel, 'FFmpeg x264 CRF 18');
     assert.equal(finished.audioCodecLabel, 'AAC-LC 192k');
     assert.ok(finished.sizeBytes > 1000, `Expected non-empty MP4 output, got ${finished.sizeBytes} bytes`);

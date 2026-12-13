@@ -27,6 +27,10 @@ import {
   getMaxBuiltEndSec,
   isShotBuilt,
 } from './shotDirector';
+import {
+  computeVelocityTimeScale,
+  shouldResetVelocityHistory,
+} from './velocityMotionBlur';
 
 test('Shot Director: all 20 shots (0a..11) are active at 21:9 spanning 137s runtime', () => {
   assert.ok(Math.abs(FILM_ASPECT_RATIO - 21 / 9) < 1e-6);
@@ -1527,4 +1531,120 @@ test('1080p MP4 Export: native 2520x1080 24fps frame math and full 2:17 offline 
   const lastPoint = automation[automation.length - 1];
   assert.equal(lastPoint.timeSec, 137);
   assert.equal(lastPoint.masterFade, 0, 'Offline audio envelope fades cleanly to silence at 2:17');
+});
+
+test('Beat-timed cut version maintains spatial continuity across all cuts and snaps Shot 9d click to 112.5s', () => {
+  assert.equal(getMaxBuiltEndSec('beat-timed'), 136.5);
+
+  // Seamless spatial continuity across walking transitions in beat-timed edit (0b->1a->1b->1c->02->03->04->05->06->07, 8a->8b)
+  const continuousPairs: Array<[number, number]> = [
+    [11.999, 12.0],
+    [17.999, 18.0],
+    [23.999, 24.0],
+    [29.999, 30.0],
+    [41.999, 42.0],
+    [50.999, 51.0],
+    [61.499, 61.5],
+    [68.999, 69.0],
+    [80.999, 81.0],
+    [94.499, 94.5],
+  ];
+  for (const [beforeT, afterT] of continuousPairs) {
+    const evBefore = evaluateFilmAtTime(beforeT, { cutVersion: 'beat-timed' });
+    const evAfter = evaluateFilmAtTime(afterT, { cutVersion: 'beat-timed' });
+    const gap = Math.hypot(
+      evBefore.evan.position[0] - evAfter.evan.position[0],
+      evBefore.evan.position[1] - evAfter.evan.position[1],
+      evBefore.evan.position[2] - evAfter.evan.position[2],
+    );
+    assert.ok(
+      gap < 0.05,
+      `Spatial continuity broken across ${evBefore.shot.code}->${evAfter.shot.code} at ${afterT}s (gap=${gap.toFixed(4)}m)`,
+    );
+  }
+
+  // Shot 9d opens right at 112.5s and triggers flashlight-click + beam immediately on downbeat
+  const ev9dBeat = evaluateFilmAtTime(112.5, { cutVersion: 'beat-timed' });
+  assert.equal(ev9dBeat.shot.code, '9d');
+  assert.ok(ev9dBeat.flashlight.beamIntensity > 0);
+  const beatEvents = getAllTimelineAudioCues('beat-timed').events;
+  const clickBeat = beatEvents.find((e) => e.kind === 'flashlight-click');
+  assert.equal(clickBeat?.globalTimeSec, 112.5);
+
+  // Beat-timed end fades cleanly to silence at 136.5s
+  const beatAuto = buildAudioAutomationTimeline(136.5, DEFAULT_FILM_BRIGHTNESS_PCT, 0.05, 'beat-timed');
+  assert.equal(beatAuto[beatAuto.length - 1].timeSec, 136.5);
+  assert.equal(beatAuto[beatAuto.length - 1].masterFade, 0);
+});
+
+test('Velocity motion blur normalizes shutter time-scale to 24fps and resets cleanly on cuts/scrubs', () => {
+  // Export at 24fps yields exact 1.0 scale; paused dt=0 yields 0; 60fps scales up to preserve 24fps 180-deg shutter
+  assert.equal(computeVelocityTimeScale(0), 0);
+  assert.equal(computeVelocityTimeScale(-0.04), 0);
+  assert.ok(Math.abs(computeVelocityTimeScale(1 / 24) - 1.0) < 1e-6);
+  assert.ok(Math.abs(computeVelocityTimeScale(1 / 60) - 2.5) < 1e-6);
+
+  assert.equal(
+    shouldResetVelocityHistory({
+      hasHistory: true,
+      prevShotCode: '0b',
+      nextShotCode: '0b',
+      prevCutVersion: 'original',
+      nextCutVersion: 'original',
+      prevTimeSec: 8.0,
+      nextTimeSec: 8.04167,
+    }),
+    false,
+  );
+  // Reset on shot cut
+  assert.equal(
+    shouldResetVelocityHistory({
+      hasHistory: true,
+      prevShotCode: '0b',
+      nextShotCode: '1a',
+      prevCutVersion: 'original',
+      nextCutVersion: 'original',
+      prevTimeSec: 11.98,
+      nextTimeSec: 12.01,
+    }),
+    true,
+  );
+  // Reset on cut version toggle
+  assert.equal(
+    shouldResetVelocityHistory({
+      hasHistory: true,
+      prevShotCode: '0b',
+      nextShotCode: '0b',
+      prevCutVersion: 'original',
+      nextCutVersion: 'beat-timed',
+      prevTimeSec: 8.0,
+      nextTimeSec: 8.0,
+    }),
+    true,
+  );
+  // Reset on backward scrub or large jump
+  assert.equal(
+    shouldResetVelocityHistory({
+      hasHistory: true,
+      prevShotCode: '02',
+      nextShotCode: '02',
+      prevCutVersion: 'original',
+      nextCutVersion: 'original',
+      prevTimeSec: 36.0,
+      nextTimeSec: 35.9,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldResetVelocityHistory({
+      hasHistory: true,
+      prevShotCode: '02',
+      nextShotCode: '02',
+      prevCutVersion: 'original',
+      nextCutVersion: 'original',
+      prevTimeSec: 32.0,
+      nextTimeSec: 34.0,
+    }),
+    true,
+  );
 });

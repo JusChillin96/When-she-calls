@@ -1,4 +1,12 @@
-import { ShotEntry, SHOTS, getShotAtTime, getTotalRuntimeSec } from '../../data/shotList';
+import {
+  DEFAULT_CUT_VERSION,
+  type FilmCutVersion,
+  getShotAtTime,
+  getShotsForCutVersion,
+  getTotalRuntimeSec,
+  SHOTS,
+  ShotEntry,
+} from '../../data/shotList';
 import {
   computeEvanStairDescentKinematics,
   SHOT_10_STAIR_FOOTSTEP_TIMES_SEC,
@@ -329,12 +337,12 @@ export function isShotBuilt(code: string): code is BuiltShotCode {
   return (BUILT_SHOT_CODES as readonly string[]).includes(code);
 }
 
-export function getBuiltShots(): ShotEntry[] {
-  return SHOTS.filter((s) => isShotBuilt(s.code));
+export function getBuiltShots(cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION): ShotEntry[] {
+  return getShotsForCutVersion(cutVersion).filter((s) => isShotBuilt(s.code));
 }
 
-export function getMaxBuiltEndSec(): number {
-  const built = getBuiltShots();
+export function getMaxBuiltEndSec(cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION): number {
+  const built = getBuiltShots(cutVersion);
   if (built.length === 0) return 6;
   return built[built.length - 1].endSec;
 }
@@ -361,6 +369,7 @@ const BRIGHTNESS_BASELINE_ANCHOR_PCT = 20;
 
 export interface FilmEvaluationOptions {
   brightnessPct?: number;
+  cutVersion?: FilmCutVersion;
 }
 
 function interpolateHexColor(hexA: string, hexB: string, t: number): string {
@@ -454,8 +463,13 @@ export function evaluateFilmAtTime(
   options: FilmEvaluationOptions = {},
 ): FilmEvaluation {
   const core = evaluateFilmCoreAtTime(t, options);
+  const actualLocalTimeSec = Math.max(
+    0,
+    Math.min(core.globalTimeSec - core.shot.startSec, core.shot.durationSec),
+  );
   return {
     ...core,
+    localTimeSec: actualLocalTimeSec,
     flashlight: core.flashlight ?? { beamIntensity: 0, glareIntensity: 0 },
     masterFade: core.masterFade ?? 1,
     subtitle: core.subtitle ?? null,
@@ -466,15 +480,20 @@ function evaluateFilmCoreAtTime(
   t: number,
   options: FilmEvaluationOptions = {},
 ): FilmEvalWithoutBeamDefaults {
-  const totalSec = getTotalRuntimeSec(SHOTS);
+  const cutVersion: FilmCutVersion = options.cutVersion ?? DEFAULT_CUT_VERSION;
+  const shots = getShotsForCutVersion(cutVersion);
+  const totalSec = getTotalRuntimeSec(shots);
   const clampedT = Math.max(0, Math.min(t, totalSec));
-  const rawShot = getShotAtTime(SHOTS, clampedT) ?? SHOTS[0];
+  const rawShot = getShotAtTime(shots, clampedT) ?? shots[0];
   const built = isShotBuilt(rawShot.code);
-  const shot = built ? rawShot : SHOTS[0];
+  const shot = built ? rawShot : shots[0];
 
   const duration = Math.max(0.001, shot.durationSec);
-  const localTimeSec = Math.max(0, Math.min(clampedT - shot.startSec, duration));
-  const progress = localTimeSec / duration;
+  const actualLocalTimeSec = Math.max(0, Math.min(clampedT - shot.startSec, duration));
+  const progress = actualLocalTimeSec / duration;
+  const originalShot = SHOTS.find((s) => s.code === shot.code) ?? shot;
+  const localTimeSec =
+    cutVersion === 'original' ? actualLocalTimeSec : progress * originalShot.durationSec;
 
   const brightnessPct = Math.max(
     0,
@@ -1806,7 +1825,11 @@ function evaluateFilmCoreAtTime(
     };
 
     const beamClickU =
-      localTimeSec <= 0.28 ? 0 : smootherstep((localTimeSec - 0.28) / 0.14);
+      cutVersion === 'beat-timed'
+        ? 0.35 + 0.65 * smootherstep(actualLocalTimeSec / 0.12)
+        : localTimeSec <= 0.28
+          ? 0
+          : smootherstep((localTimeSec - 0.28) / 0.14);
     const shimmer = 1 + Math.sin(localTimeSec * 2.2) * 0.03;
 
     return {
@@ -2019,6 +2042,54 @@ function evaluateFilmCoreAtTime(
   };
 }
 
+const beatTimedFootstepsCache: Record<string, readonly FootstepCue[]> = {};
+const beatTimedEventsCache: Record<string, readonly ShotEventCue[]> = {};
+
+function getShotFootstepsForCut(
+  shotCode: string,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+): readonly FootstepCue[] | undefined {
+  const base = SHOT_FOOTSTEPS_BY_CODE[shotCode];
+  if (!base || cutVersion === 'original') return base;
+  if (beatTimedFootstepsCache[shotCode]) return beatTimedFootstepsCache[shotCode];
+  const origShot = SHOTS.find((s) => s.code === shotCode);
+  const beatShot = getShotsForCutVersion('beat-timed').find((s) => s.code === shotCode);
+  const ratio =
+    origShot && beatShot && origShot.durationSec > 0
+      ? beatShot.durationSec / origShot.durationSec
+      : 1;
+  const scaled = base.map((c) => ({
+    ...c,
+    timeSec: Number((c.timeSec * ratio).toFixed(4)),
+  }));
+  beatTimedFootstepsCache[shotCode] = scaled;
+  return scaled;
+}
+
+function getShotEventsForCut(
+  shotCode: string,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+): readonly ShotEventCue[] | undefined {
+  const base = SHOT_EVENTS_BY_CODE[shotCode];
+  if (!base || cutVersion === 'original') return base;
+  if (beatTimedEventsCache[shotCode]) return beatTimedEventsCache[shotCode];
+  const origShot = SHOTS.find((s) => s.code === shotCode);
+  const beatShot = getShotsForCutVersion('beat-timed').find((s) => s.code === shotCode);
+  const ratio =
+    origShot && beatShot && origShot.durationSec > 0
+      ? beatShot.durationSec / origShot.durationSec
+      : 1;
+  const scaled = base.map((c) => ({
+    ...c,
+    timeSec:
+      shotCode === '9d' && c.kind === 'flashlight-click'
+        ? 0
+        : Number((c.timeSec * ratio).toFixed(4)),
+  }));
+  beatTimedEventsCache[shotCode] = scaled;
+  return scaled;
+}
+
 /**
  * Returns any footstep cues whose scheduled timestamp falls within (prevLocalT, nextLocalT]
  * while handling loop wrap-around cleanly inside a single shot.
@@ -2027,8 +2098,9 @@ export function collectFootstepCuesInRange(
   shotCode: string,
   prevLocalT: number,
   nextLocalT: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): FootstepCue[] {
-  const cues = SHOT_FOOTSTEPS_BY_CODE[shotCode];
+  const cues = getShotFootstepsForCut(shotCode, cutVersion);
   if (!cues || nextLocalT === prevLocalT) return [];
 
   if (nextLocalT > prevLocalT) {
@@ -2051,13 +2123,14 @@ export function collectFootstepCuesForStep(
   prevLocalT: number,
   nextShotCode: string,
   nextLocalT: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): FootstepCue[] {
   if (prevShotCode === nextShotCode) {
-    return collectFootstepCuesInRange(nextShotCode, prevLocalT, nextLocalT);
+    return collectFootstepCuesInRange(nextShotCode, prevLocalT, nextLocalT, cutVersion);
   }
   return [
-    ...collectFootstepCuesInRange(prevShotCode, prevLocalT, Number.POSITIVE_INFINITY),
-    ...collectFootstepCuesInRange(nextShotCode, -1e-6, nextLocalT),
+    ...collectFootstepCuesInRange(prevShotCode, prevLocalT, Number.POSITIVE_INFINITY, cutVersion),
+    ...collectFootstepCuesInRange(nextShotCode, -1e-6, nextLocalT, cutVersion),
   ];
 }
 
@@ -2065,8 +2138,9 @@ export function collectEventCuesInRange(
   shotCode: string,
   prevLocalT: number,
   nextLocalT: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): ShotEventCue[] {
-  const cues = SHOT_EVENTS_BY_CODE[shotCode];
+  const cues = getShotEventsForCut(shotCode, cutVersion);
   if (!cues || nextLocalT === prevLocalT) return [];
 
   if (nextLocalT > prevLocalT) {
@@ -2084,13 +2158,14 @@ export function collectEventCuesForStep(
   prevLocalT: number,
   nextShotCode: string,
   nextLocalT: number,
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
 ): ShotEventCue[] {
   if (prevShotCode === nextShotCode) {
-    return collectEventCuesInRange(nextShotCode, prevLocalT, nextLocalT);
+    return collectEventCuesInRange(nextShotCode, prevLocalT, nextLocalT, cutVersion);
   }
   return [
-    ...collectEventCuesInRange(prevShotCode, prevLocalT, Number.POSITIVE_INFINITY),
-    ...collectEventCuesInRange(nextShotCode, -1e-6, nextLocalT),
+    ...collectEventCuesInRange(prevShotCode, prevLocalT, Number.POSITIVE_INFINITY, cutVersion),
+    ...collectEventCuesInRange(nextShotCode, -1e-6, nextLocalT, cutVersion),
   ];
 }
 
@@ -2108,16 +2183,18 @@ export interface TimelineSoundEvent extends ShotEventCue {
  * Collects every scheduled footstep and discrete sound cue across all built shots
  * at exact global timeline timestamps for deterministic offline soundtrack synthesis.
  */
-export function getAllTimelineAudioCues(): {
+export function getAllTimelineAudioCues(
+  cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+): {
   footsteps: TimelineFootstepEvent[];
   events: TimelineSoundEvent[];
 } {
-  const builtShots = getBuiltShots();
+  const builtShots = getBuiltShots(cutVersion);
   const footsteps: TimelineFootstepEvent[] = [];
   const events: TimelineSoundEvent[] = [];
 
   for (const shot of builtShots) {
-    const shotSteps = SHOT_FOOTSTEPS_BY_CODE[shot.code] ?? [];
+    const shotSteps = getShotFootstepsForCut(shot.code, cutVersion) ?? [];
     for (const step of shotSteps) {
       footsteps.push({
         ...step,
@@ -2125,7 +2202,7 @@ export function getAllTimelineAudioCues(): {
         globalTimeSec: shot.startSec + step.timeSec,
       });
     }
-    const shotEvents = SHOT_EVENTS_BY_CODE[shot.code] ?? [];
+    const shotEvents = getShotEventsForCut(shot.code, cutVersion) ?? [];
     for (const ev of shotEvents) {
       events.push({
         ...ev,

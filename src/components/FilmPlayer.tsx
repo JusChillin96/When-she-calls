@@ -19,10 +19,17 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { SHOTS, ShotEntry, formatSecondsClock } from '../data/shotList';
+import {
+  DEFAULT_CUT_VERSION,
+  type FilmCutVersion,
+  formatSecondsClock,
+  getShotsForCutVersion,
+  mapTimeBetweenCutVersions,
+  ShotEntry,
+} from '../data/shotList';
 import { FilmAudioEngine } from '../audio/filmAudioEngine';
 import { DEFAULT_SCORE_MODE, type FilmScoreMode } from '../audio/synthwaveScoreTimeline';
-import { createFilmStageRuntime } from '../three/film/filmStageRuntime';
+import { createFilmStageRuntime, type FilmStageRuntime } from '../three/film/filmStageRuntime';
 import {
   collectEventCuesForStep,
   collectFootstepCuesForStep,
@@ -70,6 +77,7 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
   const [loopShot, setLoopShot] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [scoreMode, setScoreMode] = useState<FilmScoreMode>(DEFAULT_SCORE_MODE);
+  const [cutVersion, setCutVersion] = useState<FilmCutVersion>(DEFAULT_CUT_VERSION);
   const [volume, setVolume] = useState<number>(0.72);
   const [splitMode, setSplitMode] = useState<SplitCompareMode>('side-by-side');
   const [overlayOpacity, setOverlayOpacity] = useState<number>(0.45);
@@ -84,14 +92,20 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
   const [mp4ModalOpen, setMp4ModalOpen] = useState<boolean>(false);
 
   const stageRootRef = useRef<THREE.Group | null>(null);
+  const stageRuntimeRef = useRef<FilmStageRuntime | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
   const exportTimerRef = useRef<number | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+
+  const cutShots = getShotsForCutVersion(cutVersion);
+  const maxBuiltEndSec = getMaxBuiltEndSec(cutVersion);
 
   const playheadRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(false);
   const loopShotRef = useRef<boolean>(false);
   const brightnessRef = useRef<number>(DEFAULT_FILM_BRIGHTNESS_PCT);
+  const cutVersionRef = useRef<FilmCutVersion>(DEFAULT_CUT_VERSION);
+  const maxBuiltEndRef = useRef<number>(maxBuiltEndSec);
   const isFullscreenRef = useRef<boolean>(false);
   const mp4ModalOpenRef = useRef<boolean>(false);
   const prevAudioShotCodeRef = useRef<string>('0a');
@@ -102,12 +116,13 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
   isPlayingRef.current = isPlaying;
   loopShotRef.current = loopShot;
   brightnessRef.current = brightnessPct;
+  cutVersionRef.current = cutVersion;
+  maxBuiltEndRef.current = maxBuiltEndSec;
   isFullscreenRef.current = isFullscreen;
   mp4ModalOpenRef.current = mp4ModalOpen;
 
-  const currentEval = evaluateFilmAtTime(playheadSec, { brightnessPct });
+  const currentEval = evaluateFilmAtTime(playheadSec, { brightnessPct, cutVersion });
   const activeShot: ShotEntry = currentEval.shot;
-  const maxBuiltEndSec = getMaxBuiltEndSec();
 
   const storyboardSrc =
     useDofPlate && activeShot.dofStoryboardImage
@@ -141,16 +156,23 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
     audioRef.current?.stepMusicPlayback(playheadRef.current, playheadRef.current, true);
   }, [scoreMode]);
 
+  useEffect(() => {
+    audioRef.current?.setCutVersion(cutVersion);
+  }, [cutVersion]);
+
   const togglePlay = useCallback(() => {
     setIsPlaying((prev) => {
       const next = !prev;
       if (next) {
+        const activeCut = cutVersionRef.current;
+        const activeMaxEnd = maxBuiltEndRef.current;
         const current = playheadRef.current;
-        if (!loopShotRef.current && current >= maxBuiltEndSec - 0.02) {
+        if (!loopShotRef.current && current >= activeMaxEnd - 0.02) {
           playheadRef.current = 0;
           setPlayheadSec(0);
+          stageRuntimeRef.current?.resetMotionHistory();
         }
-        const startEval = evaluateFilmAtTime(playheadRef.current);
+        const startEval = evaluateFilmAtTime(playheadRef.current, { cutVersion: activeCut });
         prevAudioShotCodeRef.current = startEval.shot.code;
         prevAudioLocalTRef.current = startEval.localTimeSec;
         prevMusicGlobalSecRef.current =
@@ -161,7 +183,7 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
       }
       return next;
     });
-  }, [maxBuiltEndSec]);
+  }, []);
 
   const exitFullscreen = useCallback(() => {
     setIsFullscreen(false);
@@ -337,9 +359,14 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
       shadowMapSize: 1024,
     });
     stageRootRef.current = stageRuntime.stageRoot;
+    stageRuntimeRef.current = stageRuntime;
 
     const applyEvaluation = (t: number) => {
-      const ev = stageRuntime.applyEvaluation(t, brightnessRef.current);
+      const ev = stageRuntime.applyEvaluation(
+        t,
+        brightnessRef.current,
+        cutVersionRef.current,
+      );
       mount.style.transform = ev.camera.mirrorX ? 'scaleX(-1)' : '';
       audioRef.current?.setTunnelAmbience(ev.audio);
       audioRef.current?.stepMusicPlayback(t, t, true);
@@ -393,8 +420,10 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
         lastPerf = now;
 
         if (isPlayingRef.current) {
+          const activeCut = cutVersionRef.current;
+          const activeMaxEnd = maxBuiltEndRef.current;
           const prevT = playheadRef.current;
-          const active = evaluateFilmAtTime(prevT).shot;
+          const active = evaluateFilmAtTime(prevT, { cutVersion: activeCut }).shot;
           let nextT = prevT + delta;
           let wrapped = false;
 
@@ -403,19 +432,20 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
               nextT = active.startSec + ((nextT - active.startSec) % active.durationSec);
               wrapped = true;
             }
-          } else if (nextT >= maxBuiltEndSec) {
-            nextT = maxBuiltEndSec;
+          } else if (nextT >= activeMaxEnd) {
+            nextT = activeMaxEnd;
             isPlayingRef.current = false;
             setIsPlaying(false);
             audioRef.current?.setPlaying(false);
           }
 
-          const nextEval = evaluateFilmAtTime(nextT);
+          const nextEval = evaluateFilmAtTime(nextT, { cutVersion: activeCut });
           const cues = collectFootstepCuesForStep(
             prevAudioShotCodeRef.current,
             prevAudioLocalTRef.current,
             nextEval.shot.code,
             nextEval.localTimeSec,
+            activeCut,
           );
           for (const cue of cues) {
             if (cue.kind === 'splash') {
@@ -431,6 +461,7 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
             prevAudioLocalTRef.current,
             nextEval.shot.code,
             nextEval.localTimeSec,
+            activeCut,
           );
           for (const evCue of eventCues) {
             if (evCue.kind === 'first-call') {
@@ -508,15 +539,16 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
       stageRuntime.dispose();
+      stageRuntimeRef.current = null;
       stageRootRef.current = null;
       requestRenderRef.current = null;
       renderer.dispose();
     };
-  }, [maxBuiltEndSec]);
+  }, []);
 
   useEffect(() => {
     requestRenderRef.current?.();
-  }, [playheadSec, isPlaying, splitMode, brightnessPct]);
+  }, [playheadSec, isPlaying, splitMode, brightnessPct, cutVersion]);
 
   const setExportFeedback = (label: string | null) => {
     if (exportTimerRef.current) {
@@ -574,8 +606,30 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
     };
   }, [onRegisterExport]);
 
+  const handleSwitchCutVersion = (nextCut: FilmCutVersion) => {
+    const prevCut = cutVersionRef.current;
+    if (nextCut === prevCut) return;
+    const mappedT = mapTimeBetweenCutVersions(playheadRef.current, prevCut, nextCut);
+    const mappedEval = evaluateFilmAtTime(mappedT, {
+      brightnessPct: brightnessRef.current,
+      cutVersion: nextCut,
+    });
+    cutVersionRef.current = nextCut;
+    playheadRef.current = mappedT;
+    prevAudioShotCodeRef.current = mappedEval.shot.code;
+    prevAudioLocalTRef.current = mappedEval.localTimeSec;
+    prevMusicGlobalSecRef.current = mappedT <= 0 ? -0.001 : mappedT;
+    stageRuntimeRef.current?.resetMotionHistory();
+    audioRef.current?.setCutVersion(nextCut);
+    audioRef.current?.stepMusicPlayback(mappedT <= 0 ? -0.001 : mappedT, mappedT, true);
+    setCutVersion(nextCut);
+    setPlayheadSec(mappedT);
+    requestRenderRef.current?.();
+  };
+
   const handleSelectShot = (shot: ShotEntry) => {
     if (!isShotBuilt(shot.code)) return;
+    stageRuntimeRef.current?.resetMotionHistory();
     playheadRef.current = shot.startSec;
     prevAudioShotCodeRef.current = shot.code;
     prevAudioLocalTRef.current = 0;
@@ -585,7 +639,8 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
   };
 
   const handleScrub = (nextSec: number) => {
-    const scrubEval = evaluateFilmAtTime(nextSec);
+    const scrubEval = evaluateFilmAtTime(nextSec, { cutVersion: cutVersionRef.current });
+    stageRuntimeRef.current?.resetMotionHistory();
     playheadRef.current = nextSec;
     prevAudioShotCodeRef.current = scrubEval.shot.code;
     prevAudioLocalTRef.current = scrubEval.localTimeSec;
@@ -595,6 +650,7 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
   };
 
   const handleResetShot = () => {
+    stageRuntimeRef.current?.resetMotionHistory();
     playheadRef.current = activeShot.startSec;
     prevAudioShotCodeRef.current = activeShot.code;
     prevAudioLocalTRef.current = 0;
@@ -877,7 +933,10 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
             </button>
 
             <span className="font-mono tabular-nums text-xs text-zinc-200 whitespace-nowrap shrink-0 px-1">
-              {formatClockTenths(playheadSec)} / {formatSecondsClock(maxBuiltEndSec)}
+              {formatClockTenths(playheadSec)} /{' '}
+              {Number.isInteger(maxBuiltEndSec)
+                ? formatSecondsClock(maxBuiltEndSec)
+                : formatClockTenths(maxBuiltEndSec)}
             </span>
 
             <input
@@ -930,6 +989,45 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
 
             <div
               role="group"
+              aria-label="Film cut version"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800/90 bg-[#050505] p-0.5 shrink-0"
+            >
+              {(
+                [
+                  {
+                    id: 'original',
+                    label: 'Original',
+                    title: 'Original edit timing (2:17.0)',
+                  },
+                  {
+                    id: 'beat-timed',
+                    label: 'Beat-Timed',
+                    title: 'Beat-aligned cuts locked to 80 / 120 BPM OST (2:16.5)',
+                  },
+                ] as const
+              ).map((option) => {
+                const active = cutVersion === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => handleSwitchCutVersion(option.id)}
+                    aria-pressed={active}
+                    title={option.title}
+                    className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-[#2dd4bf] text-[#050505]'
+                        : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="group"
               aria-label="Film score mode"
               className="inline-flex items-center gap-1 rounded-lg border border-zinc-800/90 bg-[#050505] p-0.5 shrink-0"
             >
@@ -939,7 +1037,10 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
                   {
                     id: 'dynamic',
                     label: 'Dynamic',
-                    title: 'Somber Dark until flashlight click (1:53.3), then Katana Synthwave (default)',
+                    title:
+                      cutVersion === 'beat-timed'
+                        ? 'Somber Dark until flashlight click (1:52.5), then Katana Synthwave (default)'
+                        : 'Somber Dark until flashlight click (1:53.3), then Katana Synthwave (default)',
                   },
                   { id: 'somber-dark', label: 'Somber', title: 'Somber Dark 80 BPM score' },
                   { id: 'synthwave', label: 'Synthwave', title: 'Katana Synthwave 120 BPM score' },
@@ -1088,7 +1189,7 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
           aria-label="Film shot sequence"
           className="flex items-center gap-1 overflow-x-auto pb-0.5"
         >
-          {SHOTS.map((shot) => {
+          {cutShots.map((shot) => {
             const built = isShotBuilt(shot.code);
             const active = shot.code === activeShot.code;
             return (
@@ -1125,6 +1226,7 @@ export function FilmPlayer({ onRegisterExport, onExportStatusChange }: FilmPlaye
         audioVolume={volume}
         isMuted={isMuted}
         scoreMode={scoreMode}
+        cutVersion={cutVersion}
         onClose={() => setMp4ModalOpen(false)}
       />
     </section>

@@ -3,6 +3,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { DEFAULT_CUT_VERSION, type FilmCutVersion } from '../../data/shotList';
 import { createEvanCharacterRig, EvanCharacterRig } from '../character';
 import {
   createEnvBuildings,
@@ -20,6 +21,10 @@ import {
   FilmDofEval,
   FilmEvaluation,
 } from './shotDirector';
+import {
+  createVelocityMotionBlurController,
+  type VelocityMotionBlurController,
+} from './velocityMotionBlur';
 
 const _camPos = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
@@ -54,15 +59,26 @@ export interface FilmStageRuntimeOptions {
   enableShadows: boolean;
   enablePostProcessing: boolean;
   shadowMapSize?: number;
+  motionBlurEnabled?: boolean;
 }
 
 export interface FilmStageRuntime {
   scene: THREE.Scene;
   stageRoot: THREE.Group;
   perspCamera: THREE.PerspectiveCamera;
-  applyEvaluation: (timeSec: number, brightnessPct: number) => FilmEvaluation;
+  applyEvaluation: (
+    timeSec: number,
+    brightnessPct: number,
+    cutVersion?: FilmCutVersion,
+  ) => FilmEvaluation;
   renderCurrent: () => void;
-  applyAndRender: (timeSec: number, brightnessPct: number) => FilmEvaluation;
+  applyAndRender: (
+    timeSec: number,
+    brightnessPct: number,
+    cutVersion?: FilmCutVersion,
+  ) => FilmEvaluation;
+  setMotionBlurEnabled: (enabled: boolean) => void;
+  resetMotionHistory: () => void;
   resize: (width: number, height: number) => void;
   compileInitial: () => void;
   dispose: () => void;
@@ -75,6 +91,7 @@ export function createFilmStageRuntime({
   enableShadows,
   enablePostProcessing,
   shadowMapSize = 1024,
+  motionBlurEnabled: initialMotionBlurEnabled = true,
 }: FilmStageRuntimeOptions): FilmStageRuntime {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#040609');
@@ -106,8 +123,10 @@ export function createFilmStageRuntime({
 
   let composer: EffectComposer | null = null;
   let renderPass: RenderPass | null = null;
+  let motionBlur: VelocityMotionBlurController | null = null;
   let bokehPass: BokehPass | null = null;
   let outputPass: OutputPass | null = null;
+  let motionBlurEnabled = initialMotionBlurEnabled;
 
   if (enablePostProcessing) {
     composer = new EffectComposer(renderer);
@@ -115,6 +134,8 @@ export function createFilmStageRuntime({
     composer.setSize(width, height);
     renderPass = new RenderPass(scene, perspCamera);
     composer.addPass(renderPass);
+    motionBlur = createVelocityMotionBlurController(width, height, renderer.getPixelRatio());
+    composer.addPass(motionBlur.pass);
     bokehPass = new BokehPass(scene, perspCamera, {
       focus: 10.0,
       aperture: 0.00055,
@@ -194,9 +215,19 @@ export function createFilmStageRuntime({
   let lastEvanExpression: string | null = null;
   let lastEvanOpacity = -1;
   let activeDof: FilmDofEval | null = null;
+  let lastEvaluatedShotCode = '0a';
+  let lastEvaluatedCutVersion: FilmCutVersion = DEFAULT_CUT_VERSION;
+  let lastEvaluatedTimeSec = 0;
 
-  const applyEvaluation = (timeSec: number, brightnessPct: number): FilmEvaluation => {
-    const ev = evaluateFilmAtTime(timeSec, { brightnessPct });
+  const applyEvaluation = (
+    timeSec: number,
+    brightnessPct: number,
+    cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+  ): FilmEvaluation => {
+    const ev = evaluateFilmAtTime(timeSec, { brightnessPct, cutVersion });
+    lastEvaluatedShotCode = ev.shot.code;
+    lastEvaluatedCutVersion = cutVersion;
+    lastEvaluatedTimeSec = ev.globalTimeSec;
     activeDof = ev.camera.dof?.enabled ? ev.camera.dof : null;
     if (bokehPass && activeDof) {
       bokehPass.materialBokeh.uniforms.focus.value = activeDof.focus;
@@ -246,6 +277,9 @@ export function createFilmStageRuntime({
 
     if (renderPass) {
       renderPass.camera = activeCamera;
+    }
+    if (bokehPass) {
+      bokehPass.camera = activeCamera;
     }
 
     if (scene.background instanceof THREE.Color) {
@@ -320,17 +354,59 @@ export function createFilmStageRuntime({
   };
 
   const renderCurrent = () => {
-    if (composer && activeDof?.enabled) {
+    const blurActive =
+      composer && motionBlur
+        ? motionBlur.prepareAndRenderVelocity({
+            renderer,
+            scene,
+            camera: activeCamera,
+            shotCode: lastEvaluatedShotCode,
+            cutVersion: lastEvaluatedCutVersion,
+            timeSec: lastEvaluatedTimeSec,
+            enabled: motionBlurEnabled,
+          })
+        : false;
+    const dofActive = Boolean(activeDof?.enabled);
+    if (bokehPass) {
+      bokehPass.enabled = dofActive;
+    }
+
+    if (composer && (blurActive || dofActive)) {
       composer.render();
     } else {
       renderer.render(scene, activeCamera);
     }
+
+    if (motionBlur) {
+      motionBlur.captureFrameHistory({
+        scene,
+        camera: activeCamera,
+        shotCode: lastEvaluatedShotCode,
+        cutVersion: lastEvaluatedCutVersion,
+        timeSec: lastEvaluatedTimeSec,
+      });
+    }
   };
 
-  const applyAndRender = (timeSec: number, brightnessPct: number): FilmEvaluation => {
-    const ev = applyEvaluation(timeSec, brightnessPct);
+  const applyAndRender = (
+    timeSec: number,
+    brightnessPct: number,
+    cutVersion: FilmCutVersion = DEFAULT_CUT_VERSION,
+  ): FilmEvaluation => {
+    const ev = applyEvaluation(timeSec, brightnessPct, cutVersion);
     renderCurrent();
     return ev;
+  };
+
+  const setMotionBlurEnabled = (enabled: boolean) => {
+    motionBlurEnabled = enabled;
+    if (!enabled) {
+      motionBlur?.resetHistory();
+    }
+  };
+
+  const resetMotionHistory = () => {
+    motionBlur?.resetHistory();
   };
 
   const resize = (nextW: number, nextH: number) => {
@@ -342,6 +418,7 @@ export function createFilmStageRuntime({
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(nextW, nextH);
     }
+    motionBlur?.resize(nextW, nextH, renderer.getPixelRatio());
   };
 
   const compileInitial = () => {
@@ -349,6 +426,7 @@ export function createFilmStageRuntime({
   };
 
   const dispose = () => {
+    motionBlur?.dispose();
     bokehPass?.dispose();
     outputPass?.dispose();
     composer?.dispose();
@@ -367,6 +445,8 @@ export function createFilmStageRuntime({
     applyEvaluation,
     renderCurrent,
     applyAndRender,
+    setMotionBlurEnabled,
+    resetMotionHistory,
     resize,
     compileInitial,
     dispose,
